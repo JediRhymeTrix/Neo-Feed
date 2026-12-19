@@ -14,6 +14,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResult
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
@@ -93,7 +94,8 @@ class MainActivity : ComponentActivity() {
             }
 
             TransparentSystemBars()
-            AppTheme(prefs.appTheme.getValue()) {
+            val frosted by prefs.frostedSurfaces.getState()
+            AppTheme(prefs.appTheme.getValue(), frosted = frosted) {
                 AppNavDisplay(
                     modifier = Modifier.imePadding(),
                     backStack = backStack,

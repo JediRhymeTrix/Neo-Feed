@@ -47,6 +47,7 @@ import com.saulhdev.feeder.ui.theme.OverlayThemeHolder
 import com.saulhdev.feeder.ui.theme.resolveFeedColorScheme
 import com.saulhdev.feeder.ui.theme.feedCardSurface
 import com.saulhdev.feeder.ui.theme.resolveOverlayDarkMode
+import com.saulhdev.feeder.ui.theme.displayFeedTitle
 import com.saulhdev.feeder.ui.views.AbstractFloatingView
 import com.saulhdev.feeder.ui.views.DialogMenu
 import com.saulhdev.feeder.ui.views.FilterBottomSheet
@@ -137,11 +138,17 @@ class OverlayView(
             }
         }
         mainScope.launch {
-            combine(prefs.appTheme.get(), prefs.followLauncherNightMode.get(), ::Pair)
-                .collect { (theme, followLauncher) -> updateTheme(theme, followLauncher) }
+            combine(prefs.appTheme.get(), prefs.followLauncherNightMode.get(), prefs.frostedSurfaces.get(), ::Triple)
+                .collect { (theme, followLauncher, frosted) -> updateTheme(theme, followLauncher, frosted) }
         }
         mainScope.launch {
             prefs.overlayTransparency.get().collect { applyBackgrounds(it) }
+        }
+        mainScope.launch {
+            prefs.feedTitle.get().collect {
+                rootView.findViewById<TextView>(R.id.header_title).text =
+                    displayFeedTitle(it, context.getString(R.string.app_name))
+            }
         }
         NeoApp.bridge.setCallback(this)
 
@@ -190,6 +197,7 @@ class OverlayView(
     private fun updateTheme(
         theme: NeoTheme = prefs.appTheme.getValue(),
         followLauncher: Boolean = prefs.followLauncherNightMode.getValue(),
+        frosted: Boolean = prefs.frostedSurfaces.getValue(),
     ) {
         val systemDark = systemDark()
         lastSystemDark = systemDark
@@ -197,8 +205,14 @@ class OverlayView(
         palette = resolveFeedColorScheme(context, theme, dark)
         themeHolder.setTheme(
             SparseIntArray().apply {
-                put(CardTheme.Colors.CARD_BG.ordinal, feedCardSurface(palette, isRead = true).toArgb())
-                put(CardTheme.Colors.UNREAD_CARD_BG.ordinal, feedCardSurface(palette, isRead = false).toArgb())
+                fun fill(read: Boolean): Int {
+                    val base = feedCardSurface(palette, read)
+                    return (if (frosted) androidx.compose.ui.graphics.lerp(
+                        base, palette.primaryContainer, .18f,
+                    ).copy(alpha = .92f) else base).toArgb()
+                }
+                put(CardTheme.Colors.CARD_BG.ordinal, fill(true))
+                put(CardTheme.Colors.UNREAD_CARD_BG.ordinal, fill(false))
                 put(CardTheme.Colors.TEXT_COLOR_PRIMARY.ordinal, palette.onSurface.toArgb())
                 put(CardTheme.Colors.TEXT_COLOR_SECONDARY.ordinal, palette.onSurfaceVariant.toArgb())
                 put(CardTheme.Colors.ACCENT_COLOR.ordinal, palette.primary.toArgb())

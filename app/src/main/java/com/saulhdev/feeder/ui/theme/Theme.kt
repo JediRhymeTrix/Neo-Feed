@@ -6,7 +6,12 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.Shapes
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -74,9 +79,18 @@ internal fun resolveSeedColorScheme(theme: NeoTheme, dark: Boolean): ColorScheme
         style = PaletteStyle.entries[theme.paletteStyle],
     )
 
+val LocalFrostedFeed = staticCompositionLocalOf { false }
+
+internal fun displayFeedTitle(value: String, fallback: String): String =
+    value.trim().replace(Regex("[\\r\\n]+"), " ").let {
+        if (it.isBlank()) fallback
+        else it.substring(0, it.offsetByCodePoints(0, minOf(40, it.codePointCount(0, it.length))))
+    }
+
 @Composable
 fun AppTheme(
     themePref: NeoTheme,
+    frosted: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -89,9 +103,11 @@ fun AppTheme(
             remember(context, themePref, dark) { resolveFeedColorScheme(context, themePref, dark) }
         }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content,
-    )
+    val shapes = remember {
+        Shapes(small = RoundedCornerShape(12.dp), medium = RoundedCornerShape(18.dp),
+            large = RoundedCornerShape(25.dp), extraLarge = RoundedCornerShape(30.dp))
+    }
+    CompositionLocalProvider(LocalFrostedFeed provides frosted) {
+        MaterialTheme(colorScheme = colorScheme, typography = Typography, shapes = shapes, content = content)
+    }
 }

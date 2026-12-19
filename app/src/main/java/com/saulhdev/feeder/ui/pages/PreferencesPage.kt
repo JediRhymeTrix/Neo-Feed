@@ -100,7 +100,7 @@ fun PreferencesPage(
             prefs.removeDuplicates,
         )
     val filterPrefs = listOf(prefs.blockedWords)
-    val themePrefs = listOf(prefs.appTheme, prefs.followLauncherNightMode)
+    val themePrefs = listOf(prefs.appTheme, prefs.followLauncherNightMode, prefs.feedTitle, prefs.frostedSurfaces)
     val isWeatherEnabled by prefs.weatherProvider.getState()
     val selectedWeatherProvider by prefs.weatherProvider.getState2()
 

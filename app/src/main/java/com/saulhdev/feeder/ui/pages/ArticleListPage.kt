@@ -65,6 +65,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import com.saulhdev.feeder.ui.theme.LocalFrostedFeed
+import com.saulhdev.feeder.ui.theme.displayFeedTitle
 import androidx.compose.ui.unit.dp
 import com.saulhdev.feeder.NeoApp
 import com.saulhdev.feeder.R
@@ -119,6 +122,8 @@ fun ArticleListPage(
     var showBookmarks by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
+    val displayTitle by prefs.feedTitle.getState()
+    val frosted = LocalFrostedFeed.current
     val showFAB by remember { derivedStateOf { listState.firstVisibleItemIndex > 4 } }
 
     NavigableListDetailPaneScaffold(
@@ -132,14 +137,18 @@ fun ArticleListPage(
                         TopAppBar(
                             colors =
                                 TopAppBarDefaults.topAppBarColors(
-                                    containerColor = MaterialTheme.colorScheme.background,
-                                    scrolledContainerColor = MaterialTheme.colorScheme.background,
+                                    containerColor = if (frosted) MaterialTheme.colorScheme.surfaceContainer.copy(alpha = .94f)
+                                        else MaterialTheme.colorScheme.surface,
+                                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 ),
-                            title = { Text(text = stringResource(id = R.string.app_name)) },
+                            title = {
+                                Text(displayFeedTitle(displayTitle, stringResource(R.string.app_name)),
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            },
                             scrollBehavior = scrollBehavior,
                             actions = {
                                 IconButton(
-                                    modifier = Modifier.size(size = 40.dp).clip(CircleShape),
+                                    modifier = Modifier.size(size = 48.dp).clip(CircleShape),
                                     onClick = {
                                         showFilters = true
                                         scope.launch {

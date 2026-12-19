@@ -71,6 +71,17 @@ class FeedPreferences private constructor(val context: Context) : KoinComponent 
         defaultValue = NeoTheme.DynamicSystem,
     )
 
+    val feedTitle = StringTextPref(
+        titleId = R.string.pref_feed_title, summaryId = R.string.pref_feed_title_summary,
+        icon = Phosphor.Info, key = FEED_TITLE, dataStore = dataStore,
+    )
+
+    val frostedSurfaces = BooleanPref(
+        titleId = R.string.pref_frosted_surfaces, summaryId = R.string.pref_frosted_surfaces_summary,
+        icon = Phosphor.Swatches, key = FROSTED_SURFACES, dataStore = dataStore,
+        defaultValue = false,
+    )
+
     val followLauncherNightMode = BooleanPref(
         titleId = R.string.pref_follow_launcher_night,
         summaryId = R.string.pref_follow_launcher_night_summary,
@@ -284,6 +295,8 @@ class FeedPreferences private constructor(val context: Context) : KoinComponent 
         }
 
         val APP_THEME = stringPreferencesKey("pref_app_theme")
+        val FEED_TITLE = stringPreferencesKey("pref_feed_title")
+        val FROSTED_SURFACES = booleanPreferencesKey("pref_frosted_surfaces")
         val FOLLOW_LAUNCHER_NIGHT = booleanPreferencesKey("pref_follow_launcher_night")
         val OVERLAY_OPACITY = floatPreferencesKey("pref_overlay_opacity")
         val OPEN_IN_BROWSER = booleanPreferencesKey("pref_open_browser")

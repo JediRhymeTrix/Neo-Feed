@@ -7,12 +7,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.graphics.lerp
+import com.saulhdev.feeder.ui.theme.LocalFrostedFeed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -61,11 +65,13 @@ fun ArticleItem(
         label = "contentColor"
     )
 
+    val frosted = LocalFrostedFeed.current
     Card(
+        border = if (frosted) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
-            containerColor = backgroundColor,
+            containerColor = if (frosted) lerp(backgroundColor, MaterialTheme.colorScheme.primaryContainer, .18f).copy(alpha = .92f) else backgroundColor,
             contentColor = contentColor,
         ),
         onClick = {
@@ -74,7 +80,7 @@ fun ArticleItem(
     ) {
         Column(
             modifier = Modifier
-                .padding(8.dp),
+                .padding(12.dp),
         ) {
             if (content.backgroundUrl.isNotEmpty()
                 && !content.backgroundUrl.contains(".rss")
@@ -87,7 +93,7 @@ fun ArticleItem(
                         .build(),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(240.dp)
+                        .aspectRatio(1.9f)
                         .clip(MaterialTheme.shapes.medium),
                     contentScale = ContentScale.Crop,
                     contentDescription = ""

@@ -39,6 +39,10 @@
     <string name="pref_compact">Compact item layout</string>
     <string name="pref_card_bg">Card background</string>
     <string name="pref_bg_color">Overlay background</string>
+    <string name="pref_feed_title">Feed title</string>
+    <string name="pref_feed_title_summary">Shown at the top of Neo Feed and in the launcher panel. Leave blank to restore Neo Feed.</string>
+    <string name="pref_frosted_surfaces">Frosted surfaces</string>
+    <string name="pref_frosted_surfaces_summary">Soft translucent tint and outlines, without live background blur.</string>
     <string name="pref_follow_launcher_night">Follow launcher light/dark</string>
     <string name="pref_follow_launcher_night_summary">Use the launcher’s reported light/dark mode, or the system mode if unavailable. The palette still comes from Neo Feed. Choose Dynamic System in Theme to use Android’s colors.</string>
     <string name="allow_notify_to_settings">Open settings</string>
