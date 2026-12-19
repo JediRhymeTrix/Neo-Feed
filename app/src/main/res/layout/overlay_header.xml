@@ -19,6 +19,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/overlay_header"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:paddingStart="16dp"
@@ -32,15 +33,25 @@
         android:layout_gravity="center"
         android:layout_weight="1"
         android:gravity="start"
+        android:maxLines="2"
+        android:ellipsize="end"
         android:text="@string/app_name"
         android:textAppearance="@style/TextAppearance.Material3.HeadlineSmall"
         tools:targetApi="p" />
 
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/header_filter"
-        style="@style/Widget.Material3.Button.IconButton"
+    <LinearLayout
+        android:id="@+id/overlay_header_actions"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:gravity="end|center_vertical"
+        android:orientation="horizontal">
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/header_filter"
+        android:contentDescription="@string/sort_filter"
+        style="@style/Widget.Material3.Button.IconButton"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
         android:layout_gravity="center"
         app:icon="@drawable/ic_filter"
         android:visibility="visible"
@@ -48,20 +59,23 @@
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/header_bookmark"
+        android:contentDescription="@string/action_show_bookmarks"
         style="@style/Widget.Material3.Button.IconButton"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
         android:layout_gravity="center"
         app:icon="@drawable/ic_bookmarks"
         app:iconSize="24dp" />
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/header_settings"
+        android:contentDescription="@string/title_settings"
         style="@style/Widget.Material3.Button.IconButton"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
         android:layout_gravity="center"
         app:icon="@drawable/ic_dots_vertical"
         app:iconSize="24dp"
         app:iconTint="@color/textColorPrimary" />
+    </LinearLayout>
 </LinearLayout>

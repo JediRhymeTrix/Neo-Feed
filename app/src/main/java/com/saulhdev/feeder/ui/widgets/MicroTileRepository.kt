@@ -75,8 +75,7 @@ internal class MicroTileRepository(context: Context, client: OkHttpClient) {
                         val quotes = if (token.isNullOrBlank()) emptyMap() else coroutineScope {
                             syms.map { s -> async { s to attempt { stock.quote(s, token) } } }.map { it.await() }.toMap()
                         }
-                        val rows = syms.sortedByDescending { quotes[it]?.percent?.let { n -> kotlin.math.abs(n) } ?: -1.0 }
-                            .map { marketTile(it, quotes[it], !token.isNullOrBlank()) }
+                        val rows = syms.map { marketTile(it, quotes[it], !token.isNullOrBlank()) }
                         cachedStocks = Cache(marketKey, now, rows, 15 * 60_000L)
                         rows
                     }

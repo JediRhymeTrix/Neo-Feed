@@ -1,0 +1,9 @@
+<resources>
+    <string name="pref_mini_tile_sort">Mini-tile sort order</string>
+    <string name="pref_mini_tile_rows">Mini-tile rows</string>
+    <string name="mini_sort_recent">Newest activity first</string>
+    <string name="mini_sort_watchlist">Watchlist order</string>
+    <string name="mini_sort_movers">Largest stock moves first</string>
+    <string name="mini_rows_mixed">Mix in one row</string>
+    <string name="mini_rows_separate">Separate stocks and sports</string>
+</resources>

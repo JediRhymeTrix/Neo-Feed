@@ -99,6 +99,31 @@ class FeedPreferences private constructor(val context: Context) : KoinComponent 
         titleId = R.string.pref_sports_tiles, summaryId = R.string.pref_sports_tiles_summary,
         icon = Phosphor.Swatches, key = SHOW_SPORTS_TILES, dataStore = dataStore,
     )
+    val miniTileSort = StringSelectionPref(
+        titleId = R.string.pref_mini_tile_sort,
+        icon = Phosphor.Hash,
+        key = stringPreferencesKey("mini_tile_sort"),
+        dataStore = dataStore,
+        defaultValue = "recent",
+        entries = mapOf(
+            "recent" to context.getString(R.string.mini_sort_recent),
+            "watchlist" to context.getString(R.string.mini_sort_watchlist),
+            "movers" to context.getString(R.string.mini_sort_movers),
+        ),
+    )
+
+    val miniTileRows = StringSelectionPref(
+        titleId = R.string.pref_mini_tile_rows,
+        icon = Phosphor.BracketsSquare,
+        key = stringPreferencesKey("mini_tile_rows"),
+        dataStore = dataStore,
+        defaultValue = "mixed",
+        entries = mapOf(
+            "mixed" to context.getString(R.string.mini_rows_mixed),
+            "separate" to context.getString(R.string.mini_rows_separate),
+        ),
+    )
+
     val widgetSymbols = StringTextPref(
         titleId = R.string.pref_widget_symbols, summaryId = R.string.pref_widget_symbols_summary,
         icon = Phosphor.Hash, key = WIDGET_SYMBOLS, dataStore = dataStore,

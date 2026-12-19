@@ -35,7 +35,7 @@ abstract class OverlayControllerCallback extends BaseCallback {
         return switch (msg.what) {
             case 0 -> handleInit(msg);
             case 1 -> handleSetState(msg);
-            case 2 -> handleDestroy(msg);
+            case 2, 11 -> handleDestroy(msg);
             case 6 -> handleCommand(msg);
             case 7 -> handleVisibility(msg);
             case 8 -> handleByteBundle(msg);

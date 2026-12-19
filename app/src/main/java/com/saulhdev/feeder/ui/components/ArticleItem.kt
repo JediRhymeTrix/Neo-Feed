@@ -31,6 +31,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -46,6 +48,8 @@ import kotlinx.coroutines.launch
 fun ArticleItem(
     article: FeedItem,
     onBookmark: suspend (Boolean) -> Unit,
+    compact: Boolean = false,
+    selected: Boolean = false,
     onClick: () -> Unit
 ) {
     val content = article.toStoryCardContent()
@@ -66,9 +70,14 @@ fun ArticleItem(
     )
 
     val frosted = LocalFrostedFeed.current
+    val hasImage = content.backgroundUrl.isNotEmpty() && !content.backgroundUrl.contains(".rss")
     Card(
-        border = if (frosted) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
-        modifier = Modifier.fillMaxWidth(),
+        border = when {
+            selected -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+            frosted -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            else -> null
+        },
+        modifier = Modifier.fillMaxWidth().semantics { this.selected = selected },
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
             containerColor = if (frosted) lerp(backgroundColor, MaterialTheme.colorScheme.primaryContainer, .18f).copy(alpha = .92f) else backgroundColor,
@@ -82,9 +91,7 @@ fun ArticleItem(
             modifier = Modifier
                 .padding(12.dp),
         ) {
-            if (content.backgroundUrl.isNotEmpty()
-                && !content.backgroundUrl.contains(".rss")
-            ) {
+            if (hasImage && !compact) {
                 AsyncImage(
                     model = ImageRequest.Builder(LocalContext.current)
                         .data(content.backgroundUrl)
@@ -96,7 +103,7 @@ fun ArticleItem(
                         .aspectRatio(1.9f)
                         .clip(MaterialTheme.shapes.medium),
                     contentScale = ContentScale.Crop,
-                    contentDescription = ""
+                    contentDescription = null
                 )
             }
 
@@ -104,17 +111,27 @@ fun ArticleItem(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (hasImage && compact) {
+                    AsyncImage(
+                        model = content.backgroundUrl,
+                        modifier = Modifier.size(56.dp).clip(MaterialTheme.shapes.small),
+                        contentScale = ContentScale.Crop,
+                        contentDescription = null,
+                    )
+                }
                 Text(
                     text = content.title,
                     modifier = Modifier
                         .weight(1f, false),
-                    style = MaterialTheme.typography.titleLarge,
+                    style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 5,
+                    maxLines = if (compact) 3 else 5,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                if (!isRead) Badge(
+                if (!isRead && !compact) Badge(
                     modifier = Modifier.padding(top = 6.dp),
                 ) {
                     Text(text = stringResource(R.string.label_new))

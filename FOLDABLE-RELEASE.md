@@ -1,0 +1,6 @@
+# 2.0.0-foldable.1
+
+- **App:** Compact cover-screen cards and controls; wider inner-window feed and reader panes. When AndroidX reports a separating vertical hinge its bounds are reserved. Large type and tabletop use a single pane. An open article and scroll positions are saved across configuration changes.
+- **Launcher overlay:** The actual launcher viewport, safe insets, and font scale choose one clean column or a two-column feed. Article and widget positions are carried across window reattachment; the launcher can still choose to close Feed during a display transition. No unreported hinge is guessed in a service overlay. When the launcher supplies cutout/occlusion coordinates, they are taken into account.
+- **Mini tiles:** Settings → Mini tiles controls sorting and rows in both surfaces. The default single row mixes stocks and sports by quote timestamp or the date of the scored game; upcoming games then sort soonest first. No timestamp is made up for unpriced stocks or schedule placeholders. Switch to watchlist order or biggest stock moves, and optionally split stocks and sports into two independently scrollable rows.
+- Full manual checks: see docs/foldable-app-checks.md and FOLD-OVERLAY-RELEASE.md. Android release/JVM tests do not verify the physical Fold or a particular launcher firmware.

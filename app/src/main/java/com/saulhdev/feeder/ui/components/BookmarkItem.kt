@@ -54,6 +54,7 @@ fun BookmarkItem(
     article: Article,
     feed: Feed,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
     onClickAction: (Article) -> Unit = {},
     onRemoveAction: (Article) -> Unit = {},
 ) {
@@ -83,7 +84,7 @@ fun BookmarkItem(
             modifier = Modifier
                 .padding(8.dp),
         ) {
-            if (article.imageUrl != null
+            if (!compact && article.imageUrl != null
                 && article.imageUrl!!.isNotEmpty()
                 && !article.imageUrl!!.contains(".rss")
             ) {
@@ -105,9 +106,10 @@ fun BookmarkItem(
             Text(
                 text = article.plainTitle,
                 modifier = Modifier.padding(top = 8.dp),
-                style = MaterialTheme.typography.titleLarge,
+                style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                maxLines = 5,
+                maxLines = if (compact) 3 else 5,
+                overflow = TextOverflow.Ellipsis,
             )
 
             Row(

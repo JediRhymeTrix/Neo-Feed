@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -24,6 +26,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -76,8 +79,12 @@ fun ArticlePage(
 ) {
     val context = LocalContext.current
     val activity = LocalActivity.current
+    val readerScroll = rememberSaveable(articleId, saver = LazyListState.Saver) { LazyListState() }
 
     val state by viewModel.articleState.collectAsState(initial = null)
+    // An initial one-row loading result must not clamp the restored reading position.
+    val placeholderScroll = rememberLazyListState()
+    val scrollState = if (state?.article?.uuid == articleId) readerScroll else placeholderScroll
 
     LaunchedEffect(articleId) {
         viewModel.setArticleId(articleId)
@@ -190,6 +197,7 @@ fun ArticlePage(
     ) { paddingValues ->
         SelectionContainer {
             LazyColumn(
+                state = scrollState,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(

@@ -43,6 +43,7 @@ public class OverlayController extends DialogOverlayController {
     }
 
     final LauncherOverlayCallback closeOverlay() {
+        onWindowClosing();
         updateActivityState(0);
         unregisterBackCallbackIfNeeded();
         try {
@@ -135,6 +136,9 @@ public class OverlayController extends DialogOverlayController {
     public void onStart() {
     }
     public void onResume() {}
+    /** Called before detaching, while the window still has its current view positions. */
+    public void onWindowClosing() {}
+
     public void onDestroy() {}
 
     public void setTitle(CharSequence title) {

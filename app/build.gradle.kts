@@ -34,8 +34,8 @@ android {
         applicationId = "com.saulhdev.neofeed"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2008
-        versionName = "2.0.0-adaptive-widgets.1"
+        versionCode = 2009
+        versionName = "2.0.0-foldable.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true

@@ -11,8 +11,10 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.util.SparseIntArray
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.view.ContextThemeWrapper
@@ -23,10 +25,12 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePadding
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.google.android.libraries.gsa.d.a.OverlayController
+import com.google.android.material.appbar.AppBarLayout
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.floatingactionbutton.FloatingActionButton
@@ -34,6 +38,7 @@ import com.saulhdev.feeder.MainActivity
 import com.saulhdev.feeder.NeoApp
 import com.saulhdev.feeder.R
 import com.saulhdev.feeder.data.content.FeedPreferences
+import com.saulhdev.feeder.data.db.models.FeedItem
 import com.saulhdev.feeder.data.entity.MenuItem
 import com.saulhdev.feeder.data.entity.NeoTheme
 import com.saulhdev.feeder.data.weather.WeatherRepository
@@ -57,7 +62,6 @@ import com.saulhdev.feeder.ui.widgets.MicroTile
 import com.saulhdev.feeder.ui.widgets.MicroTileRepository
 import com.saulhdev.feeder.ui.widgets.localDoodleView
 import com.saulhdev.feeder.ui.widgets.renderOverlayTiles
-import com.saulhdev.feeder.utils.LinearLayoutManagerWrapper
 import com.saulhdev.feeder.utils.extensions.safeStartActivity
 import com.saulhdev.feeder.utils.extensions.setCustomTheme
 import com.saulhdev.feeder.viewmodels.ArticleListViewModel
@@ -75,9 +79,11 @@ import org.koin.core.component.inject
 import org.koin.java.KoinJavaComponent.inject
 import kotlin.math.roundToInt
 
-class OverlayView(
+class OverlayView internal constructor(
     val context: Context,
-    private val launcherUiMode: Int,
+    private var launcherUiMode: Int,
+    private val takeFeedSession: (String) -> OverlayFeedSession?,
+    private val saveFeedSession: (String, OverlayFeedSession) -> Unit,
 ) :
     OverlayController(context, R.style.AppTheme, R.style.WindowTheme),
     KoinComponent,
@@ -86,6 +92,8 @@ class OverlayView(
     private lateinit var palette: ColorScheme
     private val microModel: MicroTileRepository by inject()
     private var microTiles = emptyList<MicroTile>()
+    private var microTileSort = "recent"
+    private var splitMicroTileRows = false
     private var lastSystemDark: Boolean? = null
     private val syncScope = CoroutineScope(Dispatchers.IO) + CoroutineName("NeoFeedSync")
     private val mainScope = CoroutineScope(Dispatchers.Main)
@@ -95,12 +103,29 @@ class OverlayView(
     val prefs: FeedPreferences by inject()
 
     var bookmarkVisible = false
-    private var bookmarkCollectJob: Job? = null
+    private var feedCollectJob: Job? = null
     private var pendingCloseOnResume = false
     private var drawerPanelBackgroundEnabled = false
 
     private lateinit var rootView: View
     private lateinit var adapter: FeedAdapter
+    private lateinit var grid: GridLayoutManager
+    private var pendingScroll: OverlayFeedPosition? = null
+    private var pendingCollapsedHeader = false
+    private var pendingMicroScrollDp: List<Float> = emptyList()
+    private var safeEdges = OverlayEdges()
+    private var featureBounds = emptyList<OverlayObstruction>()
+    private var windowInsets: OverlayEdges? = null
+    private var viewport: OverlayViewport? = null
+    private var lastWeatherBounds: Triple<Int, Int, Float>? = null
+    private var liveFontScale: Float? = null
+    private val updateViewportCallback = Runnable { updateViewport() }
+
+    private val recyclerView get() = rootView.findViewById<RecyclerView>(R.id.recycler)
+    private val microTilesHost get() = rootView.findViewById<LinearLayout>(R.id.overlay_micro_tiles)
+    private val density get() = rootView.resources.displayMetrics.density
+    private fun dp(px: Int) = px / density
+    private fun px(dp: Float) = (dp * density).roundToInt()
 
     private val closeSystemDialogsReceiver =
         object : BroadcastReceiver() {
@@ -125,9 +150,16 @@ class OverlayView(
         AbstractFloatingView.closeAllOpenViews(context)
 
         themeHolder = OverlayThemeHolder(this)
-        initInsets()
+        packageName?.let(takeFeedSession)?.let { restored ->
+            bookmarkVisible = restored.bookmarks
+            pendingScroll = restored.position
+            pendingCollapsedHeader = restored.collapsedHeader
+            pendingMicroScrollDp = restored.microScrollDp
+        }
         initRecyclerView()
         initHeader()
+        observeFeed()
+        initViewport()
         initWeather()
         updateTheme()
         initMicroTiles()
@@ -142,18 +174,6 @@ class OverlayView(
                 }
         }
 
-        syncScope.launch {
-            viewModel.articleListState.collect { state ->
-                if (!bookmarkVisible) {
-                    mainScope.launch {
-                        adapter.replace(state.articles)
-                        rootView
-                            .findViewById<SwipeRefreshLayout>(R.id.swipe_to_refresh)
-                            .isRefreshing = state.isSyncing
-                    }
-                }
-            }
-        }
         mainScope.launch {
             combine(prefs.appTheme.get(), prefs.followLauncherNightMode.get(), prefs.frostedSurfaces.get(), ::Triple)
                 .collect { (theme, followLauncher, frosted) -> updateTheme(theme, followLauncher, frosted) }
@@ -195,6 +215,7 @@ class OverlayView(
 
     override fun onResume() {
         super.onResume()
+        if (::rootView.isInitialized) scheduleViewportUpdate()
         if (::adapter.isInitialized && systemDark() != lastSystemDark) {
             updateTheme()
         }
@@ -244,10 +265,31 @@ class OverlayView(
         drawMicroTiles()
     }
 
+    private fun microScrollRows(): List<HorizontalScrollView> =
+        (0 until microTilesHost.childCount)
+            .mapNotNull { microTilesHost.getChildAt(it) as? HorizontalScrollView }
+
     private fun drawMicroTiles() {
-        val host = rootView.findViewById<LinearLayout>(R.id.overlay_micro_tiles)
+        val host = microTilesHost
+        val oldRows = microScrollRows()
+        val restoreOffsets = pendingMicroScrollDp.ifEmpty { oldRows.map { dp(it.scrollX) } }
         renderOverlayTiles(host.context, host, microTiles, palette.surfaceContainerHigh.toArgb(),
-            palette.onSurface.toArgb(), palette.onSurfaceVariant.toArgb(), dialogContext = this)
+            palette.onSurface.toArgb(), palette.onSurfaceVariant.toArgb(), dialogContext = this,
+            sort = microTileSort, separate = splitMicroTileRows)
+        val newRows = microScrollRows()
+        if (restoreOffsets.isNotEmpty() && newRows.isNotEmpty()) {
+            pendingMicroScrollDp = restoreOffsets
+            newRows.forEachIndexed { index, row ->
+                val target = restoreOffsets.getOrNull(index)?.let(::px) ?: 0
+                row.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+                    override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
+                        row.removeOnLayoutChangeListener(this)
+                        row.scrollTo(target, 0)
+                        if (index == newRows.lastIndex && row.parent === host) pendingMicroScrollDp = emptyList()
+                    }
+                })
+            }
+        }
     }
 
     private data class MicroOptions(
@@ -255,6 +297,13 @@ class OverlayView(
     )
 
     private fun initMicroTiles() {
+        mainScope.launch {
+            combine(prefs.miniTileSort.get(), prefs.miniTileRows.get(), ::Pair).collect { (sort, layout) ->
+                microTileSort = sort
+                splitMicroTileRows = layout == "separate"
+                drawMicroTiles()
+            }
+        }
         mainScope.launch {
             val city = combine(prefs.weatherCity.get(), weatherRepo.weatherState) { configured, weather ->
                 configured.ifBlank { (weather as? WeatherState.Success)?.weather?.cityName.orEmpty() }
@@ -325,50 +374,149 @@ class OverlayView(
         return if (resourceId > 0) context.resources.getDimensionPixelSize(resourceId) else 0
     }
 
-    private fun applyInsets(statusBarTop: Int, navBarBottom: Int, left: Int = 0, right: Int = 0) {
-        val top = maxOf(statusBarTop, getStatusBarHeight())
-        val bottom = maxOf(navBarBottom, getNavigationBarHeight())
-        val density = context.resources.displayMetrics.density
+    private fun initViewport() {
+        ViewCompat.setOnApplyWindowInsetsListener(rootView) { _, insets ->
+            val actual = insets.getInsets(WindowInsetsCompat.Type.systemBars() or
+                WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.mandatorySystemGestures())
+            windowInsets = OverlayEdges(actual.left, actual.top, actual.right, actual.bottom)
+            // The overlay protocol does not carry Launcher Activity folding geometry.
+            // Only use real window-local occlusion data Android exposes to this panel.
+            featureBounds = insets.displayCutout?.boundingRects.orEmpty().map {
+                OverlayObstruction(it.left, it.top, it.right, it.bottom)
+            }
+            scheduleViewportUpdate()
+            insets
+        }
+        rootView.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                ViewCompat.requestApplyInsets(v)
+                scheduleViewportUpdate()
+            }
+            override fun onViewDetachedFromWindow(v: View) {
+                v.removeCallbacks(updateViewportCallback)
+            }
+        })
+        rootView.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) {
+                scheduleViewportUpdate()
+            }
+        }
+        rootView.findViewById<OverlayViewportLayout>(R.id.overlay_root).configurationChanged = { config ->
+            liveFontScale = config.fontScale.takeIf { it > 0 }
+            val night = config.uiMode and Configuration.UI_MODE_NIGHT_MASK
+            if (night != Configuration.UI_MODE_NIGHT_UNDEFINED && night !=
+                (launcherUiMode and Configuration.UI_MODE_NIGHT_MASK)) {
+                launcherUiMode = config.uiMode
+                if (::palette.isInitialized) updateTheme()
+            }
+            ViewCompat.requestApplyInsets(rootView)
+            scheduleViewportUpdate()
+        }
+    }
 
-        rootView.findViewById<View>(R.id.app_bar)?.updatePadding(top = top)
+    private fun scheduleViewportUpdate() {
+        rootView.removeCallbacks(updateViewportCallback)
+        rootView.post(updateViewportCallback)
+    }
 
-        rootView
-            .findViewById<RecyclerView>(R.id.recycler)
-            ?.updatePadding(
-                left = left,
-                right = right,
-                bottom = bottom,
-            )
+    private fun updateViewport() {
+        val width = rootView.width
+        val height = rootView.height
+        if (width <= 0 || height <= 0 || !rootView.isAttachedToWindow) return
+        val bars = windowInsets ?: OverlayEdges(top = getStatusBarHeight(), bottom = getNavigationBarHeight())
+        val back = rootView.findViewById<View>(R.id.overlay_root)
+        val safe = overlaySafeEdges(width, height, bars, featureBounds, back.layoutDirection == View.LAYOUT_DIRECTION_RTL)
+        if (safe != safeEdges) {
+            safeEdges = safe
+            back.updatePadding(left = safe.left, right = safe.right)
+            rootView.findViewById<View>(R.id.app_bar).updatePadding(top = safe.top)
+            recyclerView.updatePadding(bottom = safe.bottom)
+            rootView.findViewById<FloatingActionButton>(R.id.button_return_to_top)
+                .updateLayoutParams<ViewGroup.MarginLayoutParams> { bottomMargin = px(20f) + safe.bottom }
+        }
+        val widthDp = dp(width - safe.left - safe.right).roundToInt()
+        val heightDp = dp(height - safe.top - safe.bottom).roundToInt()
+        val fontScale = liveFontScale ?: rootView.resources.configuration.fontScale
+        val spec = overlayViewport(widthDp, heightDp, fontScale)
+        if (viewport != spec) {
+            val previous = capturePosition()
+            configureHeader(spec.stackHeader)
+            if (grid.spanCount != spec.columns) grid.spanCount = spec.columns
+            adapter.setViewport(spec.imageHeightDp)
+            viewport = spec
+            if (pendingScroll == null) previous?.let(::restorePosition)
+        }
+        val weatherBounds = Triple(widthDp, heightDp, fontScale)
+        if (weatherBounds != lastWeatherBounds) {
+            lastWeatherBounds = weatherBounds
+            drawWeather()
+        }
+    }
 
-        rootView.findViewById<FloatingActionButton>(R.id.button_return_to_top)?.let { fab ->
-            fab.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                bottomMargin = (64 * density).toInt() + bottom
-                rightMargin = (24 * density).toInt() + right
+    private fun configureHeader(stacked: Boolean) {
+        val header = rootView.findViewById<LinearLayout>(R.id.overlay_header)
+        header.orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        rootView.findViewById<TextView>(R.id.header_title).updateLayoutParams<LinearLayout.LayoutParams> {
+            width = if (stacked) ViewGroup.LayoutParams.MATCH_PARENT else 0
+            weight = if (stacked) 0f else 1f
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        rootView.findViewById<LinearLayout>(R.id.overlay_header_actions)
+            .updateLayoutParams<LinearLayout.LayoutParams> {
+                gravity = if (stacked) Gravity.END else Gravity.CENTER_VERTICAL
+            }
+    }
+
+    private fun capturePosition(): OverlayFeedPosition? {
+        val first = grid.findFirstVisibleItemPosition()
+        val view = grid.findViewByPosition(first) ?: return null
+        val offset = grid.getDecoratedTop(view) - recyclerView.paddingTop
+        return OverlayFeedPosition(adapter.articleIdAt(first), first, dp(offset))
+    }
+
+    private fun restorePosition(position: OverlayFeedPosition) {
+        if (adapter.itemCount == 0) return
+        val found = adapter.articlePosition(position.articleId)
+        val row = if (found >= 0) found else position.index.coerceIn(0, adapter.itemCount - 1)
+        grid.scrollToPositionWithOffset(row, px(position.offsetDp))
+    }
+
+    private fun renderArticles(items: List<FeedItem>) {
+        adapter.replace(items)
+        val target = pendingScroll
+        if (target != null && items.isNotEmpty()) {
+            pendingScroll = null
+            restorePosition(target)
+        }
+        if (pendingCollapsedHeader && (target == null || items.isNotEmpty())) {
+            rootView.findViewById<AppBarLayout>(R.id.app_bar).setExpanded(false, false)
+            pendingCollapsedHeader = false
+        }
+    }
+
+    private fun observeFeed() {
+        feedCollectJob?.cancel()
+        feedCollectJob = mainScope.launch {
+            if (bookmarkVisible) {
+                viewModel.bookmarksState.collect { renderArticles(it.bookmarkedArticles) }
+            } else {
+                viewModel.articleListState.collect {
+                    renderArticles(it.articles)
+                    rootView.findViewById<SwipeRefreshLayout>(R.id.swipe_to_refresh).isRefreshing = it.isSyncing
+                }
             }
         }
     }
 
-    private fun initInsets() {
-        applyInsets(getStatusBarHeight(), getNavigationBarHeight())
-
-        ViewCompat.setOnApplyWindowInsetsListener(rootView) { _, windowInsets ->
-            val insets =
-                windowInsets.getInsets(
-                    WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
-                )
-            applyInsets(insets.top, insets.bottom, insets.left, insets.right)
-            windowInsets
-        }
-
-        rootView.addOnAttachStateChangeListener(
-            object : View.OnAttachStateChangeListener {
-                override fun onViewAttachedToWindow(v: View) {
-                    ViewCompat.requestApplyInsets(v)
-                }
-
-                override fun onViewDetachedFromWindow(v: View) {}
-            }
-        )
+    override fun onWindowClosing() {
+        if (!::grid.isInitialized) return
+        val launcher = packageName ?: return
+        val scroll = pendingScroll ?: capturePosition()
+        val appBar = rootView.findViewById<AppBarLayout>(R.id.app_bar)
+        val microScroll = pendingMicroScrollDp.ifEmpty { microScrollRows().map { dp(it.scrollX) } }
+        saveFeedSession(launcher, OverlayFeedSession(
+            bookmarkVisible, scroll, pendingCollapsedHeader || appBar.top < 0, microScroll,
+        ))
     }
 
     private fun initRecyclerView() {
@@ -388,9 +536,13 @@ class OverlayView(
         }
 
         adapter = FeedAdapter()
+        grid = GridLayoutManager(context, 1)
         recyclerView.apply {
-            layoutManager = LinearLayoutManagerWrapper(context, LinearLayoutManager.VERTICAL, false)
+            layoutManager = grid
             adapter = this@OverlayView.adapter
+            // The launcher can reconstruct this window before rows exist. Our article-ID
+            // anchor restores after data arrives and is robust to changes in column count.
+            isSaveEnabled = false
         }
 
         recyclerView.addOnScrollListener(
@@ -425,22 +577,20 @@ class OverlayView(
     private fun initHeader() {
         val toggleButton = rootView.findViewById<MaterialButton>(R.id.header_bookmark)
 
-        toggleButton.setOnClickListener {
-            bookmarkCollectJob?.cancel()
-            bookmarkVisible = !bookmarkVisible
+        fun updateBookmarkButton() {
             toggleButton.isChecked = bookmarkVisible
-            updateToggleColor(toggleButton, bookmarkVisible)
-            bookmarkCollectJob = mainScope.launch {
-                if (bookmarkVisible) {
-                    viewModel.bookmarksState.collect {
-                        adapter.replace(it.bookmarkedArticles)
-                    }
-                } else {
-                    viewModel.articleListState.collect {
-                        adapter.replace(it.articles)
-                    }
-                }
-            }
+            toggleButton.contentDescription = context.getString(
+                if (bookmarkVisible) R.string.action_hide_bookmarks else R.string.action_show_bookmarks,
+            )
+            if (::palette.isInitialized) updateToggleColor(toggleButton, bookmarkVisible)
+        }
+        updateBookmarkButton()
+        toggleButton.setOnClickListener {
+            bookmarkVisible = !bookmarkVisible
+            pendingScroll = null
+            updateBookmarkButton()
+            grid.scrollToPositionWithOffset(0, 0)
+            observeFeed()
         }
 
         rootView.findViewById<MaterialButton>(R.id.header_filter).apply {
@@ -491,7 +641,11 @@ class OverlayView(
     }
 
     override fun onDestroy() {
-        bookmarkCollectJob?.cancel()
+        if (::rootView.isInitialized) {
+            rootView.removeCallbacks(updateViewportCallback)
+            rootView.findViewById<OverlayViewportLayout>(R.id.overlay_root).configurationChanged = null
+        }
+        feedCollectJob?.cancel()
         syncScope.cancel()
         mainScope.cancel()
         try {
@@ -520,9 +674,7 @@ class OverlayView(
     }
 
     override fun applyCompactCard(value: Boolean) {
-        adapter = FeedAdapter()
         adapter.setTheme(themeHolder.currentTheme)
-        rootView.findViewById<RecyclerView>(R.id.recycler).adapter = adapter
         refreshNotifications()
     }
 
@@ -555,12 +707,6 @@ class OverlayView(
                 context.safeStartActivity(intent)
             },
         )
-        rootView.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
-            if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) {
-                // Avoid changing children while the launcher window is in the middle of layout.
-                rootView.post { drawWeather() }
-            }
-        }
         mainScope.launch {
             combine(
                 prefs.weatherProvider.get(), prefs.weatherPermissionDismissed.get(),
@@ -580,15 +726,13 @@ class OverlayView(
     private fun drawWeather() {
         if (!::palette.isInitialized) return
         val options = weatherOptions ?: return
-        val metrics = rootView.resources.displayMetrics
         val configuration = rootView.resources.configuration
-        val widthDp = if (rootView.width > 0) (rootView.width / metrics.density).roundToInt()
-            else configuration.screenWidthDp
-        val heightDp = if (rootView.height > 0) (rootView.height / metrics.density).roundToInt()
-            else configuration.screenHeightDp
+        val (widthDp, heightDp, fontScale) = lastWeatherBounds ?: Triple(
+            configuration.screenWidthDp, configuration.screenHeightDp, configuration.fontScale,
+        )
         overlayWeatherCard?.bind(
             options.enabled, options.permissionDismissed, options.state, palette,
-            weatherCardLayout(options.complexity, options.height, widthDp, heightDp, configuration.fontScale),
+            weatherCardLayout(options.complexity, options.height, widthDp, heightDp, fontScale),
         )
     }
 

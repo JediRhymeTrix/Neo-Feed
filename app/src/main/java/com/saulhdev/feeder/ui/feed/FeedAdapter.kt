@@ -22,7 +22,9 @@ import android.util.SparseIntArray
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.view.updateLayoutParams
 import androidx.recyclerview.widget.RecyclerView
+import kotlin.math.roundToInt
 import com.saulhdev.feeder.R
 import com.saulhdev.feeder.data.db.models.FeedItem
 import com.saulhdev.feeder.ui.feed.binders.StoryCardBinder
@@ -31,6 +33,25 @@ class FeedAdapter : RecyclerView.Adapter<FeedAdapter.FeedViewHolder>() {
     private var list = listOf<FeedItem>()
     private lateinit var layoutInflater: LayoutInflater
     private var theme: SparseIntArray? = null
+    private var imageHeightDp = 240
+    private val viewportPayload = Any()
+
+    fun articleIdAt(position: Int): String? = list.getOrNull(position)?.id
+
+    fun articlePosition(id: String?): Int = if (id == null) -1 else list.indexOfFirst { it.id == id }
+
+    fun setViewport(imageHeight: Int) {
+        if (imageHeightDp != imageHeight) {
+            imageHeightDp = imageHeight
+            notifyItemRangeChanged(0, itemCount, viewportPayload)
+        }
+    }
+
+    private fun sizeImage(view: View) {
+        val image = view.findViewById<View>(R.id.story_pic)
+        val target = (imageHeightDp * view.resources.displayMetrics.density).roundToInt()
+        if (image.layoutParams.height != target) image.updateLayoutParams { height = target }
+    }
 
     fun replace(new: List<FeedItem>) {
         if (new != list) {
@@ -53,12 +74,18 @@ class FeedAdapter : RecyclerView.Adapter<FeedAdapter.FeedViewHolder>() {
 
         val layoutResource = R.layout.feed_card_story_large
 
-        return FeedViewHolder(viewType, layoutInflater.inflate(layoutResource, parent, false))
+        return FeedViewHolder(viewType, layoutInflater.inflate(layoutResource, parent, false).also(::sizeImage))
     }
 
     override fun onBindViewHolder(holder: FeedViewHolder, position: Int) {
         val item = list[position]
+        sizeImage(holder.itemView)
         StoryCardBinder.bind(theme, item, holder.itemView)
+    }
+
+    override fun onBindViewHolder(holder: FeedViewHolder, position: Int, payloads: MutableList<Any>) {
+        if (payloads.isNotEmpty() && payloads.all { it === viewportPayload }) sizeImage(holder.itemView)
+        else super.onBindViewHolder(holder, position, payloads)
     }
 
     inner class FeedViewHolder(val type: Int, itemView: View) : RecyclerView.ViewHolder(itemView)

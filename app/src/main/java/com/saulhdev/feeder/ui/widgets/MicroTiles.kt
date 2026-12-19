@@ -76,6 +76,8 @@ internal fun MicroTileRow(
     val markets by prefs.showStockTiles.getState()
     val sports by prefs.showSportsTiles.getState()
     if (!markets && !sports) return
+    val sort by prefs.miniTileSort.getState()
+    val layout by prefs.miniTileRows.getState()
     val symbols by prefs.widgetSymbols.getState()
     val teams by prefs.widgetTeams.getState()
     val explicitCity by prefs.weatherCity.getState()
@@ -90,47 +92,52 @@ internal fun MicroTileRow(
         rows = model.load(markets, sports, symbols, teams, city)
     }
     if (rows.isEmpty()) return
-    LazyRow(contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(rows) { tile ->
-            Surface(
-                onClick = { showMicroTileDetails(context, tile) },
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            ) {
-                Column(Modifier.widthIn(min = 112.dp, max = 190.dp).padding(11.dp)) {
-                    Text(tile.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
-                        overflow = TextOverflow.Ellipsis, maxLines = 1)
-                    val stock = tile.stock
-                    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
-                    if (stock == null) {
-                        Text(tile.subtitle, style = MaterialTheme.typography.labelSmall,
-                            color = secondary, maxLines = 2)
-                    } else {
-                        Text(
-                            stock.price ?: stringResource(R.string.micro_stock_quote_shortcut),
-                            style = if (stock.price == null) MaterialTheme.typography.bodyMedium
-                                else MaterialTheme.typography.titleLarge,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 3.dp),
-                        )
-                        stock.move?.let {
-                            Text(it, style = MaterialTheme.typography.labelMedium,
-                                color = Color(movementColor(stock.direction,
-                                    MaterialTheme.colorScheme.surfaceContainerHigh.toArgb(), secondary.toArgb())),
-                                maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+    val displayRows = remember(rows, sort, layout) { microTileRows(rows, sort, layout == "separate") }
+    Column {
+        displayRows.forEach { row ->
+            LazyRow(contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(row) { tile ->
+                    Surface(
+                        onClick = { showMicroTileDetails(context, tile) },
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ) {
+                        Column(Modifier.widthIn(min = 112.dp, max = 190.dp).padding(11.dp)) {
+                            Text(tile.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                                overflow = TextOverflow.Ellipsis, maxLines = 1)
+                            val stock = tile.stock
+                            val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+                            if (stock == null) {
+                                Text(tile.subtitle, style = MaterialTheme.typography.labelSmall,
+                                    color = secondary, maxLines = 2)
+                            } else {
+                                Text(
+                                    stock.price ?: stringResource(R.string.micro_stock_quote_shortcut),
+                                    style = if (stock.price == null) MaterialTheme.typography.bodyMedium
+                                        else MaterialTheme.typography.titleLarge,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(top = 3.dp),
+                                )
+                                stock.move?.let {
+                                    Text(it, style = MaterialTheme.typography.labelMedium,
+                                        color = Color(movementColor(stock.direction,
+                                            MaterialTheme.colorScheme.surfaceContainerHigh.toArgb(), secondary.toArgb())),
+                                        maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+                                }
+                                Text(
+                                    stock.asOf?.let { stringResource(R.string.micro_stock_source_time, it) }
+                                        ?: stringResource(R.string.micro_stock_quote_link),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = secondary, maxLines = 2,
+                                    modifier = Modifier.padding(top = 3.dp),
+                                )
+                            }
                         }
-                        Text(
-                            stock.asOf?.let { stringResource(R.string.micro_stock_source_time, it) }
-                                ?: stringResource(R.string.micro_stock_quote_link),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = secondary, maxLines = 2,
-                            modifier = Modifier.padding(top = 3.dp),
-                        )
                     }
                 }
             }
-        }
+    }
     }
 }
 
@@ -142,57 +149,61 @@ internal fun renderOverlayTiles(
     textColor: Int,
     secondaryColor: Int,
     dialogContext: Context = context,
+    sort: String = "recent",
+    separate: Boolean = false,
 ) {
     container.removeAllViews()
     container.visibility = if (tiles.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
     if (tiles.isEmpty()) return
     fun dp(n: Int) = (n * context.resources.displayMetrics.density).roundToInt()
-    val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(12), dp(4), dp(12), dp(6)) }
-    for (tile in tiles) {
-        val cell = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(48)
-            minimumWidth = dp(107)
-            setPadding(dp(12), dp(7), dp(12), dp(7))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(backgroundColor)
-                cornerRadius = dp(17).toFloat()
-            }
-            val stock = tile.stock
-            fun label(value: String, size: Float, color: Int, lines: Int = 1, top: Int = 0, bold: Boolean = false) {
-                addView(TextView(context).apply {
-                    text = value
-                    textSize = size
-                    setTextColor(color)
-                    maxLines = lines
-                    ellipsize = TextUtils.TruncateAt.END
-                    if (top > 0) setPadding(0, dp(top), 0, 0)
-                    if (bold) setTypeface(typeface, Typeface.BOLD)
-                })
-            }
-            label(tile.title, 14f, textColor, bold = true)
-            if (stock == null) {
-                label(tile.subtitle, 11f, secondaryColor, lines = 2)
-            } else {
-                label(stock.price ?: context.getString(R.string.micro_stock_quote_shortcut),
-                    if (stock.price == null) 14f else 22f, textColor, top = 3)
-                stock.move?.let {
-                    label(it, 12f, movementColor(stock.direction, backgroundColor, secondaryColor), top = 2, bold = true)
+    for (tilesInRow in microTileRows(tiles, sort, separate)) {
+        val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(12), dp(4), dp(12), dp(6)) }
+        for (tile in tilesInRow) {
+            val cell = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(48)
+                minimumWidth = dp(107)
+                setPadding(dp(12), dp(7), dp(12), dp(7))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(backgroundColor)
+                    cornerRadius = dp(17).toFloat()
                 }
-                label(stock.asOf?.let { context.getString(R.string.micro_stock_source_time, it) }
-                    ?: context.getString(R.string.micro_stock_quote_link), 11f, secondaryColor, lines = 2, top = 3)
+                val stock = tile.stock
+                fun label(value: String, size: Float, color: Int, lines: Int = 1, top: Int = 0, bold: Boolean = false) {
+                    addView(TextView(context).apply {
+                        text = value
+                        textSize = size
+                        setTextColor(color)
+                        maxLines = lines
+                        ellipsize = TextUtils.TruncateAt.END
+                        if (top > 0) setPadding(0, dp(top), 0, 0)
+                        if (bold) setTypeface(typeface, Typeface.BOLD)
+                    })
+                }
+                label(tile.title, 14f, textColor, bold = true)
+                if (stock == null) {
+                    label(tile.subtitle, 11f, secondaryColor, lines = 2)
+                } else {
+                    label(stock.price ?: context.getString(R.string.micro_stock_quote_shortcut),
+                        if (stock.price == null) 14f else 22f, textColor, top = 3)
+                    stock.move?.let {
+                        label(it, 12f, movementColor(stock.direction, backgroundColor, secondaryColor), top = 2, bold = true)
+                    }
+                    label(stock.asOf?.let { context.getString(R.string.micro_stock_source_time, it) }
+                        ?: context.getString(R.string.micro_stock_quote_link), 11f, secondaryColor, lines = 2, top = 3)
+                }
+                isFocusable = true
+                setOnClickListener { anchor -> showMicroTileDetails(dialogContext, tile, anchor) }
             }
-            isFocusable = true
-            setOnClickListener { anchor -> showMicroTileDetails(dialogContext, tile, anchor) }
+            row.addView(cell, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
         }
-        row.addView(cell, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
+        container.addView(HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(row)
+        })
     }
-    container.addView(HorizontalScrollView(context).apply {
-        isHorizontalScrollBarEnabled = false
-        addView(row)
-    })
 }
 
 

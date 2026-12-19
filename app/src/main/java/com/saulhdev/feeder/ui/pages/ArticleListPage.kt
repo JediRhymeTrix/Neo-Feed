@@ -22,6 +22,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,10 +38,11 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SheetValue
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -59,11 +61,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import com.saulhdev.feeder.ui.theme.LocalFrostedFeed
@@ -88,6 +94,7 @@ import com.saulhdev.feeder.ui.icons.phosphor.Power
 import com.saulhdev.feeder.ui.widgets.MicroTileRow
 import com.saulhdev.feeder.ui.widgets.DailyDoodle
 import com.saulhdev.feeder.ui.weather.WeatherWidget
+import com.saulhdev.feeder.ui.navigation.feedPaneDirective
 import com.saulhdev.feeder.utils.extensions.koinNeoViewModel
 import com.saulhdev.feeder.utils.extensions.launchView
 import com.saulhdev.feeder.utils.openLinkInCustomTab
@@ -114,26 +121,38 @@ fun ArticleListPage(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         )
-    val paneNavigator = rememberListDetailPaneScaffoldNavigator<Any>()
-    val articleId = remember { mutableStateOf("") }
+    val paneNavigator = rememberListDetailPaneScaffoldNavigator<String>(feedPaneDirective())
+    val articleId = paneNavigator.currentDestination
+        ?.takeIf { it.pane == ListDetailPaneScaffoldRole.Detail }?.contentKey
 
     val state by viewModel.articleListState.collectAsState()
     val bookmarked by viewModel.bookmarksState.collectAsState()
 
     var showFilters by remember { mutableStateOf(false) }
-    var showBookmarks by remember { mutableStateOf(false) }
-    val listState = rememberLazyListState()
+    var showBookmarks by rememberSaveable { mutableStateOf(false) }
+    val feedScroll = rememberLazyListState()
+    val bookmarkScroll = rememberLazyListState()
+    val emptyScroll = rememberLazyListState()
+    val listState = when {
+        showBookmarks && bookmarked.bookmarkedArticles.isNotEmpty() -> bookmarkScroll
+        !showBookmarks && state.articles.isNotEmpty() -> feedScroll
+        else -> emptyScroll // Don't clamp a restored position before Room emits.
+    }
+    val compactWidthPx = with(LocalDensity.current) { 400.dp.roundToPx() }
+    var listWidthPx by remember { mutableStateOf(0) }
+    val compactCards = listWidthPx < compactWidthPx
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
     val displayTitle by prefs.feedTitle.getState()
     val frosted = LocalFrostedFeed.current
-    val showFAB by remember { derivedStateOf { listState.firstVisibleItemIndex > 4 } }
+    val showFAB by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex > 4 } }
 
     NavigableListDetailPaneScaffold(
         navigator = paneNavigator,
         listPane = {
             AnimatedPane {
                 Scaffold(
-                    modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+                    modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
+                        .onSizeChanged { listWidthPx = it.width },
                     containerColor = Color.Transparent,
                     topBar = {
                         TopAppBar(
@@ -168,22 +187,20 @@ fun ArticleListPage(
                                     )
                                 }
 
-                                Surface(
-                                    color =
-                                        if (showBookmarks)
-                                            MaterialTheme.colorScheme.primaryContainer
-                                        else Color.Transparent,
-                                    shape = MaterialTheme.shapes.large,
-                                    onClick = {
-                                        showBookmarks = !showBookmarks
-                                    },
+                                IconToggleButton(
+                                    checked = showBookmarks,
+                                    onCheckedChange = { showBookmarks = it },
+                                    modifier = Modifier.size(48.dp),
+                                    colors = IconButtonDefaults.iconToggleButtonColors(
+                                        checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.primary,
+                                    ),
                                 ) {
                                     Icon(
-                                        modifier = Modifier.padding(8.dp),
                                         imageVector = Phosphor.Bookmarks,
                                         contentDescription =
                                             stringResource(id = R.string.title_bookmarks),
-                                        tint = MaterialTheme.colorScheme.primary,
                                     )
                                 }
 
@@ -263,6 +280,7 @@ fun ArticleListPage(
                                         BookmarkItem(
                                             article = item.article,
                                             feed = item.feed,
+                                            compact = compactCards,
                                             onClickAction = { article ->
                                                 if (prefs.openInBrowser.getValue()) {
                                                     context.launchView(article.link ?: "")
@@ -322,6 +340,8 @@ fun ArticleListPage(
                                         items(state.articles, key = { it.id }) { item ->
                                             ArticleItem(
                                                 article = item,
+                                                compact = compactCards,
+                                                selected = articleId == item.id,
                                                 onBookmark = {
                                                     viewModel.bookmarkArticle(item.id, it)
                                                 },
@@ -373,24 +393,20 @@ fun ArticleListPage(
             }
         },
         detailPane = {
-            articleId.value =
-                paneNavigator.currentDestination
-                    ?.takeIf { it.pane == this.paneRole }
-                    ?.contentKey
-                    ?.toString()
-                    .orEmpty()
-
-            articleId.value
-                .takeIf { it.isNotEmpty() }
-                ?.let { id ->
-                    AnimatedPane {
-                        ArticlePage(id) {
-                            scope.launch {
-                                paneNavigator.navigateBack()
-                            }
-                        }
+            AnimatedPane {
+                if (articleId != null) {
+                    ArticlePage(articleId) {
+                        scope.launch { paneNavigator.navigateBack() }
+                    }
+                } else {
+                    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                        Text(
+                            stringResource(R.string.foldable_select_article),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
+            }
         },
     )
 }

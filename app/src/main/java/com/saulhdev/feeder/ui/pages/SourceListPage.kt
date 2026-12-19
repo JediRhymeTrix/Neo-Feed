@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FabPosition
 import androidx.compose.material3.Icon
@@ -40,8 +41,6 @@ import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -53,10 +52,10 @@ import com.saulhdev.feeder.ui.components.preferences.PreferenceGroupHeading
 import com.saulhdev.feeder.ui.icons.Phosphor
 import com.saulhdev.feeder.ui.icons.phosphor.Plus
 import com.saulhdev.feeder.ui.navigation.NavRoute
+import com.saulhdev.feeder.ui.navigation.feedPaneDirective
 import com.saulhdev.feeder.utils.extensions.koinNeoViewModel
 import com.saulhdev.feeder.viewmodels.SourceListViewModel
 import kotlinx.coroutines.launch
-import okhttp3.internal.toLongOrDefault
 
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
@@ -66,8 +65,9 @@ fun SourceListPage(
 ) {
     val scope = rememberCoroutineScope()
     val state by viewModel.state.collectAsState()
-    val paneNavigator = rememberListDetailPaneScaffoldNavigator<Any>()
-    val sourceId = remember { mutableLongStateOf(-1L) }
+    val paneNavigator = rememberListDetailPaneScaffoldNavigator<Long>(feedPaneDirective())
+    val listScroll = rememberLazyListState()
+    val emptyScroll = rememberLazyListState()
 
     NavigableListDetailPaneScaffold(
         navigator = paneNavigator,
@@ -96,6 +96,8 @@ fun SourceListPage(
                     },
                 ) { _ ->
                     LazyColumn(
+                        state = if (state.enabledSources.isEmpty() && state.disabledSources.isEmpty())
+                            emptyScroll else listScroll,
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(all = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -154,24 +156,15 @@ fun SourceListPage(
             }
         },
         detailPane = {
-            sourceId.longValue =
-                paneNavigator.currentDestination
-                    ?.takeIf { it.pane == this.paneRole }
-                    ?.contentKey
-                    .toString()
-                    .toLongOrDefault(-1L)
-
-            sourceId.longValue
-                .takeIf { it != -1L }
-                ?.let { id ->
-                    AnimatedPane {
-                        SourceEditPage(id) {
-                            scope.launch {
-                                paneNavigator.navigateBack()
-                            }
-                        }
+            val id = paneNavigator.currentDestination
+                ?.takeIf { it.pane == this.paneRole }?.contentKey
+            if (id != null) {
+                AnimatedPane {
+                    SourceEditPage(id) {
+                        scope.launch { paneNavigator.navigateBack() }
                     }
                 }
+            }
         },
     )
 }
