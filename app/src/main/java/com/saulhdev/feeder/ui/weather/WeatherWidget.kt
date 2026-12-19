@@ -21,13 +21,13 @@ package com.saulhdev.feeder.ui.weather
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -67,6 +68,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.saulhdev.feeder.R
 import com.saulhdev.feeder.data.content.FeedPreferences
+import com.saulhdev.feeder.data.weather.HourlyWeather
 import com.saulhdev.feeder.data.weather.WeatherCode
 import com.saulhdev.feeder.data.weather.WeatherData
 import com.saulhdev.feeder.data.weather.WeatherRepository
@@ -125,9 +127,11 @@ fun WeatherWidget(
                 val heightDp = if (windowHeight.value > 0f) windowHeight.value.roundToInt()
                     else configuration.screenHeightDp
                 val tier = resolveWidgetDensity(densityMode, widthDp, heightDp, density.fontScale)
+                val layout = weatherCardLayout("auto", "auto", tier)
                 WeatherSuccessCard(
                     weather = state.weather,
-                    layout = weatherCardLayout("auto", "auto", tier),
+                    layout = layout,
+                    contentWidthDp = (widthDp - layout.paddingDp * 2).coerceAtLeast(0),
                     onClick = { showDialog = true },
                 )
             }
@@ -176,15 +180,23 @@ fun WeatherWidget(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WeatherSuccessCard(
     weather: WeatherData,
     layout: WeatherCardLayout,
+    contentWidthDp: Int,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val tint = if (weather.isDay) colors.primaryContainer else colors.tertiaryContainer
+    val fontScale = LocalDensity.current.fontScale
+    val metrics = if (layout.detail == WeatherDetail.NOW) emptyList() else weatherMetrics(weather, layout.detail)
+    val hours = if (layout.detail == WeatherDetail.FORECAST) weather.hourly.take(6) else emptyList()
+    val source = weather.source.takeIf { layout.detail == WeatherDetail.FORECAST && it.isNotBlank() }
+    val hasSupportingData = metrics.isNotEmpty() || hours.isNotEmpty()
+    val split = useWideWeatherCard(contentWidthDp, fontScale, hasSupportingData)
+    val gap = WEATHER_INTERNAL_GAP_DP.dp
+    val hourScroll = rememberScrollState()
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(28.dp),
@@ -193,80 +205,167 @@ private fun WeatherSuccessCard(
     ) {
         Column(
             Modifier.fillMaxWidth()
-                .background(Brush.linearGradient(listOf(tint.copy(alpha = .38f), colors.surfaceContainerHigh)))
+                .background(Brush.linearGradient(listOf(tint.copy(alpha = .40f), colors.surfaceContainerHigh)))
                 .padding(layout.paddingDp.dp),
             verticalArrangement = Arrangement.spacedBy(layout.spacingDp.dp),
         ) {
-            if (layout.detail == WeatherDetail.NOW || LocalDensity.current.fontScale >= 1.5f) {
-                Text(weather.cityName, style = MaterialTheme.typography.titleMedium,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (layout.detail != WeatherDetail.NOW) WeatherTemperatureRange(weather)
+            if (split) {
+                val heroWidth = ((contentWidthDp - WEATHER_INTERNAL_GAP_DP) * WEATHER_HERO_FRACTION).roundToInt()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(gap),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    WeatherHero(
+                        weather, layout, heroWidth, fontScale,
+                        Modifier.weight(WEATHER_HERO_FRACTION)
+                            .background(tint.copy(alpha = .32f), RoundedCornerShape(18.dp))
+                            .padding(horizontal = 9.dp, vertical = 8.dp),
+                    )
+                    WeatherSupport(
+                        metrics, hours, source, hourScroll, Modifier.weight(1f - WEATHER_HERO_FRACTION),
+                    )
+                }
             } else {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(weather.cityName, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    WeatherTemperatureRange(weather)
-                }
+                WeatherHero(weather, layout, contentWidthDp, fontScale, Modifier.fillMaxWidth())
+                if (hasSupportingData || source != null) WeatherSupport(metrics, hours, source, hourScroll, Modifier.fillMaxWidth())
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(painterResource(WeatherCode.getIconRes(weather.weatherCode, weather.isDay)), null,
-                    Modifier.size(layout.iconDp.dp), tint = Color.Unspecified)
-                Column(Modifier.weight(1f)) {
-                    Text("${weather.temperature.roundToInt()}${weather.unit}",
-                        style = if (layout.detail == WeatherDetail.NOW) MaterialTheme.typography.headlineSmall
-                            else MaterialTheme.typography.displaySmall)
-                    Text(stringResource(WeatherCode.getDescriptionRes(weather.weatherCode)),
-                        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                }
-            }
-            if (layout.detail != WeatherDetail.NOW) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (weather.apparentAvailable) WeatherPill(stringResource(R.string.weather_feels_like, weather.apparentLabel()))
-                    WeatherPill(weather.windLabel())
-                    WeatherPill(stringResource(R.string.weather_humidity_pill, weather.humidityLabel()))
-                    if (layout.detail == WeatherDetail.FORECAST) {
-                        weather.rainChance?.let { WeatherPill(stringResource(R.string.weather_chance_pill, it)) }
-                    }
-                }
-            }
-            if (layout.detail == WeatherDetail.FORECAST && weather.hourly.isNotEmpty()) {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    weather.hourly.take(6).forEach { point ->
-                        Column(
-                            Modifier.background(colors.surfaceContainer, RoundedCornerShape(16.dp)).padding(8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Text(point.time, style = MaterialTheme.typography.labelSmall)
-                            Icon(painterResource(WeatherCode.getIconRes(point.weatherCode, point.isDay)), null,
-                                Modifier.size(18.dp), tint = Color.Unspecified)
-                            Text("${point.temperature.roundToInt()}°", style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                }
-            }
-            if (layout.detail == WeatherDetail.FORECAST && weather.source.isNotEmpty()) Text(weather.source,
-                style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
         }
     }
 }
 
 @Composable
-private fun WeatherTemperatureRange(weather: WeatherData) {
-    Text("${weather.maxTemp.roundToInt()}° / ${weather.minTemp.roundToInt()}°",
-        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun WeatherHero(
+    weather: WeatherData,
+    layout: WeatherCardLayout,
+    widthDp: Int,
+    fontScale: Float,
+    modifier: Modifier,
+) {
+    val typography = MaterialTheme.typography
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val location = weather.cityName.takeIf { it.isNotBlank() }
+    val condition = stringResource(WeatherCode.getDescriptionRes(weather.weatherCode))
+    val temperature = weather.temperatureLabel(weather.temperature)
+    val highLow = if (layout.detail != WeatherDetail.NOW && weather.maxTemp.isFinite() && weather.minTemp.isFinite()) {
+        stringResource(R.string.weather_max_min,
+            weather.temperatureLabel(weather.maxTemp), weather.temperatureLabel(weather.minTemp))
+    } else null
+    val tempStyle = if (layout.detail == WeatherDetail.NOW || widthDp < 230 || fontScale >= 1.3f)
+        typography.headlineSmall else typography.displaySmall
+
+    val weatherIcon: @Composable () -> Unit = {
+        Icon(painterResource(WeatherCode.getIconRes(weather.weatherCode, weather.isDay)), null,
+            Modifier.size(layout.iconDp.dp), tint = Color.Unspecified)
+    }
+    if (widthDp >= 254 && fontScale < 1.35f) {
+        Row(
+            modifier,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            weatherIcon()
+            Text(temperature, style = tempStyle, fontWeight = FontWeight.Medium)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (location != null) Text(location, style = typography.titleSmall,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(condition, style = typography.bodySmall, color = secondary)
+                if (highLow != null) Text(highLow, style = typography.labelSmall, color = secondary)
+            }
+        }
+    } else {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            if (location != null) Text(location, style = typography.titleSmall,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                weatherIcon()
+                Text(temperature, style = tempStyle, fontWeight = FontWeight.Medium)
+            }
+            Text(condition, style = typography.bodySmall, color = secondary)
+            if (highLow != null) Text(highLow, style = typography.labelSmall, color = secondary)
+        }
+    }
+}
+
+private data class WeatherMetric(val icon: Int, val label: String)
+
+@Composable
+private fun weatherMetrics(weather: WeatherData, detail: WeatherDetail): List<WeatherMetric> = listOfNotNull(
+    if (weather.apparentAvailable && weather.apparentTemperature.isFinite()) {
+        WeatherMetric(R.drawable.ic_weather_thermometer, stringResource(R.string.weather_feels_like, weather.apparentLabel()))
+    } else null,
+    if (weather.windSpeed.isFinite() && weather.windSpeed >= 0) {
+        WeatherMetric(R.drawable.ic_weather_wind, weather.windLabel())
+    } else null,
+    if (weather.humidity in 0..100) {
+        WeatherMetric(R.drawable.ic_weather_humidity, stringResource(R.string.weather_humidity_pill, weather.humidityLabel()))
+    } else null,
+    if (detail == WeatherDetail.FORECAST && weather.rainChance != null) {
+        WeatherMetric(R.drawable.weather_09, stringResource(R.string.weather_chance_pill, weather.rainChance))
+    } else null,
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WeatherSupport(
+    metrics: List<WeatherMetric>, hours: List<HourlyWeather>, source: String?, scroll: ScrollState, modifier: Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (metrics.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                metrics.forEach { metric ->
+                    Row(
+                        Modifier.background(colors.surfaceContainerHighest, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 7.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(painterResource(metric.icon), null, Modifier.size(13.dp), tint = colors.onSurfaceVariant)
+                        Text(metric.label, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+        if (hours.isNotEmpty()) WeatherForecastStrip(hours, scroll)
+        if (source != null) Text(source, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+    }
 }
 
 @Composable
-private fun WeatherPill(label: String) {
+private fun WeatherForecastStrip(hours: List<HourlyWeather>, scroll: ScrollState) {
     val colors = MaterialTheme.colorScheme
-    Box(Modifier.background(colors.surfaceContainerHighest, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp)) {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+    val minimumCellDp = 58 * LocalDensity.current.fontScale.coerceAtLeast(1f)
+    BoxWithConstraints(
+        Modifier.fillMaxWidth()
+            .background(colors.surfaceContainer, RoundedCornerShape(13.dp))
+            .padding(horizontal = 5.dp, vertical = 5.dp),
+    ) {
+        val fits = maxWidth.value >= hours.size * minimumCellDp
+        Row(
+            if (fits) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().horizontalScroll(scroll),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            hours.forEach { point ->
+                Column(
+                    (if (fits) Modifier.weight(1f) else Modifier.widthIn(min = 36.dp)).padding(horizontal = 3.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(point.time, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                    Icon(painterResource(WeatherCode.getIconRes(point.weatherCode, point.isDay)),
+                        stringResource(WeatherCode.getDescriptionRes(point.weatherCode)),
+                        Modifier.size(17.dp), tint = Color.Unspecified)
+                    Text(if (point.temperature.isFinite()) "${point.temperature.roundToInt()}°" else "—",
+                        style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
     }
 }
+
+private fun WeatherData.temperatureLabel(value: Double): String =
+    if (value.isFinite()) "${value.roundToInt()}$unit" else "—"
 
 @Composable
 private fun WeatherLoadingCard(modifier: Modifier = Modifier) {
