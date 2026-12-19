@@ -60,6 +60,12 @@ class NwsWeatherProvider : WeatherProvider() {
                     ?: return@mapNotNull null
                 HourlyWeather(time, temp(item), nwsCondition(item.optString("shortForecast")), item.optBoolean("isDaytime", true))
             }
+            val samples = (0 until periods.length()).mapNotNull { index ->
+                runCatching {
+                    val item = periods.getJSONObject(index)
+                    OffsetDateTime.parse(item.getString("startTime")).toLocalDateTime() to temp(item)
+                }.getOrNull()
+            }
             WeatherData(
                 cityName = cityName.ifBlank { city },
                 temperature = temp(first),
@@ -73,6 +79,7 @@ class NwsWeatherProvider : WeatherProvider() {
                 minTemp = nextDay.minOf(::temp),
                 unit = if (fahrenheit) "°F" else "°C",
                 hourly = hourly,
+                daily = dailyRanges(samples, 1),
                 source = "NWS · hourly forecast",
                 rainChance = first.optJSONObject("probabilityOfPrecipitation")
                     ?.optInt("value", -1)?.takeIf { it in 0..100 },

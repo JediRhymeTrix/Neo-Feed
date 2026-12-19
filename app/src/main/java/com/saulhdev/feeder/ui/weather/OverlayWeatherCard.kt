@@ -26,12 +26,11 @@ import com.saulhdev.feeder.data.weather.WeatherState
 import com.saulhdev.feeder.data.weather.apparentLabel
 import com.saulhdev.feeder.data.weather.humidityLabel
 import com.saulhdev.feeder.data.weather.windLabel
-import kotlin.math.ceil
 import kotlin.math.roundToInt
 
-/** Native twin of WeatherSuccessCard for launcher-hosted windows, which have no Compose owner. */
+/** Shared card renderer for the app and launcher windows without a Compose owner. */
 internal class OverlayWeatherCard(
-    private val card: MaterialCardView,
+    private val card: FrameLayout,
     private val details: (WeatherData) -> Unit,
     private val retry: () -> Unit,
     private val enableLocation: () -> Unit,
@@ -43,7 +42,7 @@ internal class OverlayWeatherCard(
 
     private data class Render(
         val state: WeatherState, val palette: ColorScheme, val layout: WeatherCardLayout,
-        val show: Boolean, val widthDp: Int, val fontScale: Float,
+        val show: Boolean, val widthDp: Int, val fontScale: Float, val locale: java.util.Locale, val dpi: Int,
     )
 
     fun bind(
@@ -52,7 +51,8 @@ internal class OverlayWeatherCard(
     ) {
         val show = enabled && state != WeatherState.Idle &&
             !(state == WeatherState.LocationPermissionRequired && permissionDismissed)
-        val next = Render(state, palette, layout, show, cardWidthDp, fontScale)
+        val config = context.resources.configuration
+        val next = Render(state, palette, layout, show, cardWidthDp, fontScale, config.locales[0], config.densityDpi)
         if (lastRender == next) return
         lastRender = next
 
@@ -65,8 +65,16 @@ internal class OverlayWeatherCard(
         card.isFocusable = false
         if (!show) return
 
-        card.setCardBackgroundColor(palette.surfaceContainerHigh.toArgb())
-        card.strokeColor = palette.outlineVariant.toArgb()
+        if (card is MaterialCardView) {
+            card.setCardBackgroundColor(palette.surfaceContainerHigh.toArgb())
+            card.strokeColor = palette.outlineVariant.toArgb()
+        } else {
+            card.background = rounded(palette.surfaceContainerHigh.toArgb(), 28)
+            card.clipToOutline = true
+            card.foreground = android.graphics.drawable.RippleDrawable(
+                ColorStateList.valueOf(palette.onSurface.copy(alpha = .10f).toArgb()), null, null,
+            )
+        }
         val content = vertical().apply {
             setPadding(dp(layout.paddingDp), dp(layout.paddingDp), dp(layout.paddingDp), dp(layout.paddingDp))
         }
@@ -77,7 +85,11 @@ internal class OverlayWeatherCard(
         when (state) {
             is WeatherState.Success -> {
                 val weather = state.weather
-                val tint = if (weather.isDay) palette.primaryContainer else palette.tertiaryContainer
+                val tint = when {
+                    !weather.isDay -> palette.tertiaryContainer
+                    weather.weatherCode >= 45 -> palette.secondaryContainer
+                    else -> palette.primaryContainer
+                }
                 content.background = GradientDrawable(
                     if (card.layoutDirection == View.LAYOUT_DIRECTION_RTL)
                         GradientDrawable.Orientation.TR_BL else GradientDrawable.Orientation.TL_BR,
@@ -127,7 +139,7 @@ internal class OverlayWeatherCard(
             .filter { it.time.isNotBlank() && it.temperature.isFinite() } else emptyList()
         val wide = useWideWeatherCard(contentWidth, fontScale, metrics.isNotEmpty() || hours.isNotEmpty())
         if (wide) {
-            val split = horizontal().apply { gravity = Gravity.TOP }
+            val split = horizontal()
             val partsWidth = (contentWidth - WEATHER_INTERNAL_GAP_DP).coerceAtLeast(1)
             val heroWidth = (partsWidth * WEATHER_HERO_FRACTION).roundToInt()
             split.addView(current(weather, layout, palette, heroWidth, fontScale),
@@ -153,51 +165,41 @@ internal class OverlayWeatherCard(
     ): View {
         val primary = palette.onSurface.toArgb()
         val secondary = palette.onSurfaceVariant.toArgb()
-        val title = label(weather.cityName, 16f, primary, true).apply {
-            maxLines = 2
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        val range = if (layout.detail != WeatherDetail.NOW && weather.maxTemp.isFinite() && weather.minTemp.isFinite()) {
-            label(context.getString(R.string.weather_max_min,
-                degrees(weather.maxTemp, weather.unit), degrees(weather.minTemp, weather.unit)), 12f, secondary)
-        } else null
-        val now = horizontal().apply {
-            addView(icon(weather.weatherCode, weather.isDay).apply {
-                background = rounded(if (weather.isDay) palette.primaryContainer.toArgb()
-                    else palette.tertiaryContainer.toArgb(), 15)
-                val inset = dp(if (layout.iconDp <= 36) 4 else 6)
-                setPadding(inset, inset, inset, inset)
-            }, LinearLayout.LayoutParams(dp(layout.iconDp), dp(layout.iconDp)))
-            val temperature = vertical().apply {
-                addView(label(degrees(weather.temperature, weather.unit),
-                    if (layout.iconDp <= 36) 26f else 34f, primary, true))
-                addView(label(context.getString(WeatherCode.getDescriptionRes(weather.weatherCode)), 13f, secondary))
+        val compact = layout.detail == WeatherDetail.NOW
+        val temp = label(degrees(weather.temperature, weather.unit),
+            if (compact || fontScale >= 1.3f) 30f else 40f, primary, true)
+        val artDp = weatherArtSize(availableWidthDp, layout.iconDp, fontScale)
+        val art = icon(weather.weatherCode, weather.isDay)
+        val artParams = LinearLayout.LayoutParams(dp(artDp), dp(artDp))
+        // Measure the localized temperature, including negative values and the unit.
+        val inline = naturalWidth(temp) + dp(artDp + 10) <= dp(availableWidthDp)
+        val readings = vertical().apply {
+            addView(temp)
+            addSpaced(label(context.getString(WeatherCode.getDescriptionRes(weather.weatherCode)),
+                14f, primary), 1)
+            if (!compact && weather.rangeAvailable && weather.maxTemp.isFinite() && weather.minTemp.isFinite()) {
+                addSpaced(label(context.getString(R.string.weather_max_min,
+                    degrees(weather.maxTemp, weather.unit), degrees(weather.minTemp, weather.unit)),
+                    13f, secondary), 4)
             }
-            addView(temperature, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(8) })
         }
-        val splitHero = fontScale < 1.45f &&
-            availableWidthDp >= ceil(254 * fontScale.coerceIn(1f, 1.2f)).toInt()
-        return if (splitHero) horizontal().apply {
-            val location = vertical().apply {
-                addView(title)
-                range?.let { addSpaced(it, 3) }
+        return vertical().apply {
+            if (weather.cityName.isNotBlank()) {
+                addView(label(weather.cityName, 15f, primary, true).apply {
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
+                })
             }
-            addView(now, LinearLayout.LayoutParams(0, WRAP_CONTENT, .54f))
-            addView(location, LinearLayout.LayoutParams(0, WRAP_CONTENT, .46f).apply { marginStart = dp(12) })
-        } else vertical().apply {
-            if (range != null && fontScale < 1.45f &&
-                availableWidthDp >= ceil(198 * fontScale.coerceIn(1f, 1.2f)).toInt()) {
-                val heading = horizontal().apply {
-                    gravity = Gravity.TOP
-                    addView(title, LinearLayout.LayoutParams(0, WRAP_CONTENT, .54f))
-                    addView(range, LinearLayout.LayoutParams(0, WRAP_CONTENT, .46f).apply { marginStart = dp(8) })
+            if (inline) {
+                val hero = horizontal().apply {
+                    addView(readings, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                    addView(art, artParams.apply { marginStart = dp(10) })
                 }
-                addView(heading, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+                addSpaced(hero, 4)
             } else {
-                addView(title, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-                range?.let { addSpaced(it, 3) }
+                addView(art, artParams)
+                addSpaced(readings, 2)
             }
-            addSpaced(now, layout.spacingDp.coerceIn(4, 8))
         }
     }
 
@@ -205,7 +207,7 @@ internal class OverlayWeatherCard(
         if (weather.apparentAvailable && weather.apparentTemperature.isFinite()) {
             add(context.getString(R.string.weather_feels_like, weather.apparentLabel()))
         }
-        if (weather.windSpeed.isFinite() && weather.windSpeed >= 0) add(weather.windLabel())
+        if (weather.windSpeed.isFinite() && weather.windSpeed >= 0) add(context.getString(R.string.weather_outlook_wind, weather.windLabel()))
         if (weather.humidity in 0..100) add(context.getString(R.string.weather_humidity_pill, weather.humidityLabel()))
         if (detail == WeatherDetail.FORECAST) weather.rainChance?.takeIf { it in 0..100 }?.let {
             add(context.getString(R.string.weather_chance_pill, it))
@@ -281,8 +283,8 @@ internal class OverlayWeatherCard(
                     context.getString(WeatherCode.getDescriptionRes(point.weatherCode)), degrees(point.temperature, unit),
                 )
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-                addView(label(point.time, 11f, palette.onSurfaceVariant.toArgb()).hideFromAccessibility())
-                addView(icon(point.weatherCode, point.isDay), LinearLayout.LayoutParams(dp(18), dp(18)).apply { topMargin = dp(2) })
+                addView(label(point.time, 12f, palette.onSurfaceVariant.toArgb()).hideFromAccessibility())
+                addView(icon(point.weatherCode, point.isDay), LinearLayout.LayoutParams(dp(24), dp(24)).apply { topMargin = dp(2) })
                 addView(label(temp, 12f, palette.onSurface.toArgb(), true).hideFromAccessibility())
             }
         }
@@ -329,6 +331,7 @@ internal class OverlayWeatherCard(
         if (bold) setTypeface(typeface, Typeface.BOLD)
     }
     private fun icon(code: Int, isDay: Boolean) = ImageView(context).apply {
+        imageTintList = null
         setImageResource(WeatherCode.getIconRes(code, isDay))
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }

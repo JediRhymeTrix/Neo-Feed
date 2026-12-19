@@ -4,4 +4,5 @@
     <string name="weather_detail_precipitation">Precipitation</string>
     <string name="weather_detail_range">High / low</string>
     <string name="weather_detail_rain_chance">Rain chance</string>
+    <string name="weather_outlook_wind">Wind %1$s</string>
 </resources>

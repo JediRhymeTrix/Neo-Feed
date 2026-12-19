@@ -57,7 +57,7 @@ import com.saulhdev.feeder.ui.views.FilterBottomSheet
 import com.saulhdev.feeder.ui.weather.OverlayWeatherCard
 import com.saulhdev.feeder.ui.weather.WeatherDetail
 import com.saulhdev.feeder.ui.weather.WeatherDialogHelper
-import com.saulhdev.feeder.ui.weather.weatherCardLayout
+import com.saulhdev.feeder.ui.weather.weatherBaseline
 import com.saulhdev.feeder.ui.widgets.resolveWidgetDensity
 import com.saulhdev.feeder.ui.widgets.MicroTile
 import com.saulhdev.feeder.ui.widgets.MicroTileRepository
@@ -329,12 +329,15 @@ class OverlayView internal constructor(
     private fun updateDeckExtras() {
         if (!::palette.isInitialized || !rootView.isAttachedToWindow) return
         val weather = rootView.findViewById<View>(R.id.weather_card)
-        fun naturalHeight(view: View): Int {
+        fun naturalPixels(view: View): Int {
             if (view.visibility != View.VISIBLE || view.height <= 0) return 0
             val margins = view.layoutParams as? ViewGroup.MarginLayoutParams
-            return dp(view.height + (margins?.topMargin ?: 0) + (margins?.bottomMargin ?: 0)).roundToInt()
+            return view.height + (margins?.topMargin ?: 0) + (margins?.bottomMargin ?: 0)
         }
-        val expansion = decideWideDeckExpansion(wideWidgetDeck, naturalHeight(weather), naturalHeight(microTilesHost))
+        val weatherPx = naturalPixels(weather)
+        val trackerPx = naturalPixels(microTilesHost)
+        val expansion = decideWideDeckExpansion(wideWidgetDeck,
+            dp(weatherPx).roundToInt(), dp(trackerPx).roundToInt())
         val weatherData = weatherOptions?.takeIf { options ->
             expansion.weatherExtraDp > 0 && options.densityMode == "auto" &&
                 options.height == "auto" && options.complexity == "auto"
@@ -348,7 +351,7 @@ class OverlayView internal constructor(
             }
         } else emptyList()
         nativeDeckExtras.update(
-            expansion, weatherData, weatherDeckDetail, eligible,
+            expansion, trackerPx - weatherPx, weatherData, weatherDeckDetail, eligible,
             rootView.findViewById<View>(R.id.overlay_weather_column).width,
             rootView.findViewById<View>(R.id.overlay_tracker_column).width,
             palette, liveFontScale ?: rootView.resources.configuration.fontScale,
@@ -893,14 +896,15 @@ class OverlayView internal constructor(
             configuration.screenWidthDp, configuration.screenHeightDp, configuration.fontScale,
         )
         val weatherColumnWidth = widgetDeckPartWidth(widthDp, weather = true, wide = wideWidgetDeck)
-        val weatherLayout = weatherCardLayout(options.complexity, options.height,
-            resolveWidgetDensity(options.densityMode, weatherColumnWidth, heightDp, fontScale))
-        weatherDeckDetail = weatherLayout.detail
         val weatherView = rootView.findViewById<View>(R.id.weather_card)
         val margins = weatherView.layoutParams as? ViewGroup.MarginLayoutParams
         val horizontalMargins = dp((margins?.marginStart ?: 0) + (margins?.marginEnd ?: 0)).roundToInt()
+        val cardWidth = (weatherColumnWidth - horizontalMargins).coerceAtLeast(1)
+        val weatherLayout = weatherBaseline(options.densityMode, cardWidth, heightDp, fontScale,
+            wideWidgetDeck, options.complexity, options.height)
+        weatherDeckDetail = weatherLayout.detail
         overlayWeatherCard?.bind(options.enabled, options.permissionDismissed, options.state, palette, weatherLayout,
-            (weatherColumnWidth - horizontalMargins).coerceAtLeast(1), fontScale)
+            cardWidth, fontScale)
         if (layoutChanged) drawMicroTiles(resync = false)
         scheduleDeckExtras()
     }

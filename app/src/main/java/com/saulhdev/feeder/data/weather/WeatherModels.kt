@@ -43,8 +43,24 @@ data class WeatherData(
     val lastUpdatedMillis: Long = System.currentTimeMillis(),
     val source: String = "",
     val rainChance: Int? = null,
-    val apparentAvailable: Boolean = true
+    val apparentAvailable: Boolean = true,
+    val daily: List<DailyOutlook> = emptyList(),
+    val rangeAvailable: Boolean = true,
 )
+
+@Serializable
+data class DailyOutlook(val date: String, val high: Double, val low: Double, val code: Int?)
+
+/** Derive ranges only for complete forecast-local days, never a partial first or last day. */
+internal fun dailyRanges(samples: List<Pair<java.time.LocalDateTime, Double>>, stepHours: Int): List<DailyOutlook> {
+    require(stepHours == 1 || stepHours == 3)
+    return samples.filter { it.second.isFinite() }.groupBy { it.first.toLocalDate() }
+        .mapNotNull { (date, points) ->
+            val slots = points.map { it.first.hour / stepHours }.distinct()
+            if (slots.size != 24 / stepHours) null
+            else DailyOutlook(date.toString(), points.maxOf { it.second }, points.minOf { it.second }, null)
+        }.take(3)
+}
 
 @Serializable
 data class HourlyWeather(

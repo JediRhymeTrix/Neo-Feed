@@ -12,13 +12,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.os.ConfigurationCompat
 import com.saulhdev.feeder.R
-import com.saulhdev.feeder.data.weather.HourlyWeather
-import com.saulhdev.feeder.data.weather.WeatherCode
 import com.saulhdev.feeder.data.weather.WeatherData
-import com.saulhdev.feeder.data.weather.apparentLabel
-import com.saulhdev.feeder.data.weather.humidityLabel
-import com.saulhdev.feeder.data.weather.precipLabel
-import com.saulhdev.feeder.data.weather.windLabel
 import com.saulhdev.feeder.ui.weather.WeatherDetail
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -50,6 +44,7 @@ internal class NativeDeckExtras(
 
     fun update(
         expansion: WideDeckExpansion,
+        deltaPx: Int,
         weather: WeatherData?,
         detail: WeatherDetail,
         trackers: List<MicroTile>,
@@ -64,9 +59,9 @@ internal class NativeDeckExtras(
             ZoneId.systemDefault(), context.resources.displayMetrics.density,
         )
         val nextWeather = if (weather != null && weatherWidth > 0 && expansion.weatherExtraDp > 0)
-            WeatherPlan(weather, detail, weatherWidth, dp(expansion.weatherExtraDp), paint) else null
+            WeatherPlan(weather, detail, weatherWidth, minOf(deltaPx, dp(expansion.weatherExtraDp)), paint) else null
         val nextTrackers = if (trackers.isNotEmpty() && trackersWidth > 0 && expansion.trackersExtraDp > 0)
-            TrackersPlan(trackers, trackersWidth, dp(expansion.trackersExtraDp), paint) else null
+            TrackersPlan(trackers, trackersWidth, minOf(-deltaPx, dp(expansion.trackersExtraDp)), paint) else null
         if (weatherPlan != nextWeather) {
             weatherPlan = nextWeather
             weatherHost.removeAllViews()
@@ -83,42 +78,9 @@ internal class NativeDeckExtras(
 
     private fun renderWeather(plan: WeatherPlan) {
         val (weather, detail, width, budget, paint) = plan
-        val facts = buildList {
-            if (detail == WeatherDetail.NOW) {
-                if (weather.apparentAvailable && weather.apparentTemperature.isFinite())
-                    add(context.getString(R.string.weather_feels_like, weather.apparentLabel()))
-                if (weather.windSpeed.isFinite() && weather.windSpeed >= 0) add(weather.windLabel())
-                if (weather.humidity in 0..100)
-                    add(context.getString(R.string.weather_humidity_pill, weather.humidityLabel()))
-            }
-            if (detail != WeatherDetail.FORECAST) {
-                weather.rainChance?.takeIf { it in 0..100 }?.let {
-                    add(context.getString(R.string.weather_chance_pill, it))
-                }
-            }
-            if (weather.precipitation.isFinite() && weather.precipitation > 0)
-                add(context.getString(R.string.deck_weather_precip_amount, weather.precipLabel()))
-        }
-        val hours = weather.hourly.drop(if (detail == WeatherDetail.FORECAST) 6 else 0)
-            .filter { it.time.isNotBlank() && it.temperature.isFinite() }.take(4)
-        if (facts.isEmpty() && hours.isEmpty()) return
-
-        val options = listOf(facts to hours, emptyList<String>() to hours, facts to emptyList(),
-            facts.take(2) to emptyList()).distinct()
-        for ((factsToShow, hoursToShow) in options) {
-            if (factsToShow.isEmpty() && hoursToShow.isEmpty()) continue
-            val panel = panel(paint).apply {
-                if (factsToShow.isNotEmpty()) addView(text(factsToShow.joinToString(" · "), paint))
-                if (hoursToShow.isNotEmpty()) {
-                    val section = context.getString(if (detail == WeatherDetail.FORECAST) R.string.deck_weather_later
-                        else R.string.deck_weather_next)
-                    addView(text(section, paint, true))
-                    addView(text(hoursToShow.joinToString(" · ") { it.display(paint.locale, weather.unit) }, paint))
-                }
-                setOnClickListener { onWeather() }
-            }
-            if (attachIfFits(weatherHost, panel, width, budget) != null) break
-        }
+        val panel = WeatherOutlook(context)
+        panel.bind(weather, detail, paint.palette, width - 2 * dp(12), budget - dp(6), paint.fontScale, onWeather)
+        if (panel.visibility == View.VISIBLE) attachIfFits(weatherHost, panel, width, budget)
     }
 
     private fun renderTrackers(plan: TrackersPlan) {
@@ -161,12 +123,6 @@ internal class NativeDeckExtras(
     private fun Double.metric(label: Int, currency: String, locale: Locale): String? =
         takeIf { it.isFinite() && it > 0 }?.let { context.getString(label, formatStockPrice(it, locale), currency) }
 
-    private fun HourlyWeather.display(locale: Locale, unit: String): String {
-        val condition = context.getString(WeatherCode.getDescriptionRes(weatherCode))
-        val value = String.format(locale, "%.0f%s", temperature, unit)
-        return "$time $value $condition"
-    }
-
     private fun panel(paint: Paint) = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         minimumHeight = dp(48)
@@ -186,7 +142,7 @@ internal class NativeDeckExtras(
     }
 
     private fun attachIfFits(host: LinearLayout, panel: View, width: Int, budget: Int): Int? {
-        val contentWidth = width - dp(24)
+        val contentWidth = width - 2 * dp(12)
         val verticalMargin = dp(6)
         if (contentWidth <= 0 || budget < dp(48) + verticalMargin) return null
         panel.measure(MeasureSpec.makeMeasureSpec(contentWidth, MeasureSpec.EXACTLY),

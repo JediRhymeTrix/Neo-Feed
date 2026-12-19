@@ -3,12 +3,13 @@ package com.saulhdev.feeder.ui.widgets
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.SubcomposeLayout
@@ -17,13 +18,15 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.saulhdev.feeder.data.content.FeedPreferences
 import com.saulhdev.feeder.data.weather.WeatherRepository
 import com.saulhdev.feeder.data.weather.WeatherState
-import com.saulhdev.feeder.ui.weather.WeatherWidget
 import com.saulhdev.feeder.ui.weather.WeatherDetailsDialog
-import org.koin.compose.koinInject
+import com.saulhdev.feeder.ui.weather.WeatherWidget
+import com.saulhdev.feeder.ui.weather.weatherBaseline
 import kotlin.math.roundToInt
+import org.koin.compose.koinInject
 
 /** Uses the feed pane's own width; a rail, article pane or vertical hinge can reduce it. */
 @Composable
@@ -70,11 +73,11 @@ internal fun FeedWidgetDeck(
             val laneWidth = if (constraints.hasBoundedWidth) constraints.maxWidth else widthDp.dp.roundToPx()
             val gutter = WIDGET_DECK_GAP_DP.dp.roundToPx().coerceAtMost(laneWidth)
             val weatherWidth = if (sideBySide) ((laneWidth - gutter) * WIDGET_WEATHER_FRACTION).roundToInt()
-                else laneWidth.coerceAtMost(480.dp.roundToPx())
+                else laneWidth
             val trackerWidth = if (sideBySide) laneWidth - gutter - weatherWidth else laneWidth
             val weather = subcompose("weather-natural") {
                 Box {
-                    if (weatherEnabled) WeatherWidget(prefs = prefs, weatherRepo = weatherRepo)
+                    if (weatherEnabled) WeatherWidget(prefs = prefs, weatherRepo = weatherRepo, paired = sideBySide)
                 }
             }.single().measure(constraints.copy(minWidth = weatherWidth, maxWidth = weatherWidth, minHeight = 0))
             val trackers = subcompose("trackers-natural") {
@@ -110,15 +113,16 @@ internal fun FeedWidgetDeck(
             }
 
             val weatherExtra = if (weatherData != null && weatherMode == "auto" && weatherBudget > 0) {
-                val baselineDensity = resolveWidgetDensity(
-                    weatherMode, weatherWidth.toDp().value.roundToInt(), appHeightDp, density.fontScale,
-                )
-                measureExtra("weather-extra-full", weatherWidth, weatherBudget) {
-                    DeckWeatherExtra(weatherData, baselineDensity, facts = true, hours = true) { showExtraWeatherDetails = true }
-                } ?: measureExtra("weather-extra-hours", weatherWidth, weatherBudget) {
-                    DeckWeatherExtra(weatherData, baselineDensity, facts = false, hours = true) { showExtraWeatherDetails = true }
-                } ?: measureExtra("weather-extra-facts", weatherWidth, weatherBudget) {
-                    DeckWeatherExtra(weatherData, baselineDensity, facts = true, hours = false) { showExtraWeatherDetails = true }
+                val detail = weatherBaseline(
+                    weatherMode, weatherWidth.toDp().value.roundToInt(), appHeightDp, density.fontScale, paired = true,
+                ).detail
+                measureExtra("weather-outlook", weatherWidth, weatherBudget) {
+                    val palette = MaterialTheme.colorScheme
+                    AndroidView(factory = ::WeatherOutlook, modifier = Modifier.fillMaxWidth(), update = {
+                        it.bind(weatherData, detail, palette, weatherWidth, weatherBudget, density.fontScale) {
+                            showExtraWeatherDetails = true
+                        }
+                    })
                 }
             } else null
             val trackerExtra = if (trackerBudget > 0) {

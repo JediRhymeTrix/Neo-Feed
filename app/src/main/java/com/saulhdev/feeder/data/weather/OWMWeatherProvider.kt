@@ -71,10 +71,10 @@ class OWMWeatherProvider : WeatherProvider() {
             val apparentTemp = main.optDouble("feels_like", temp)
             val minTemp = main.optDouble("temp_min", temp)
             val maxTemp = main.optDouble("temp_max", temp)
-            val humidity = main.optInt("humidity", 0)
+            val humidity = main.optInt("humidity", -1)
 
             val wind = json.optJSONObject("wind")
-            val windSpeedRaw = wind?.optDouble("speed", 0.0) ?: 0.0
+            val windSpeedRaw = wind?.optDouble("speed", -1.0) ?: -1.0
             val windSpeed = if (isFahrenheit) milesToKm(windSpeedRaw) else windSpeedRaw * 3.6
 
             val rain = json.optJSONObject("rain")
@@ -89,6 +89,7 @@ class OWMWeatherProvider : WeatherProvider() {
             val weatherCode = mapOwmToWmoCode(owmId)
 
             val hourlyList = mutableListOf<HourlyWeather>()
+            val samples = mutableListOf<Pair<java.time.LocalDateTime, Double>>()
             try {
                 val forecastReq = Request.Builder().url(weatherUrl("forecast")).build()
                 client.newCall(forecastReq).execute().use { fResponse ->
@@ -105,15 +106,18 @@ class OWMWeatherProvider : WeatherProvider() {
                         if (list != null) {
                             var count = 0
                             for (i in 0 until list.length()) {
-                                if (count >= 12) break
                                 val item = list.getJSONObject(i)
                                 val dt = item.optLong("dt", 0L)
                                 if (dt >= nowSec) {
                                     val hMain = item.getJSONObject("main")
-                                    val hTemp = hMain.optDouble("temp", 0.0)
+                                    val hTemp = hMain.optDouble("temp").takeIf { it.isFinite() } ?: continue
+                                    val local = java.time.Instant.ofEpochSecond(dt)
+                                        .atZone(java.time.ZoneOffset.ofTotalSeconds(timeFormat.timeZone.rawOffset / 1000)).toLocalDateTime()
+                                    samples.add(local to hTemp)
+                                    if (count >= 12) continue
                                     val hWeatherArr = item.optJSONArray("weather")
                                     val hFirst = hWeatherArr?.optJSONObject(0)
-                                    val hOwmId = hFirst?.optInt("id", 800) ?: 800
+                                    val hOwmId = hFirst?.optInt("id", -1)?.takeIf { it > 0 } ?: continue
                                     val hIcon = hFirst?.optString("icon", "01d") ?: "01d"
 
                                     hourlyList.add(
@@ -151,6 +155,9 @@ class OWMWeatherProvider : WeatherProvider() {
                 unit = unitSymbol,
                 hourly = hourlyList,
                 source = "OpenWeather",
+                daily = dailyRanges(samples, 3),
+                rangeAvailable = main.optDouble("temp_min").isFinite() && main.optDouble("temp_max").isFinite(),
+                apparentAvailable = main.optDouble("feels_like").isFinite(),
                 lastUpdatedMillis = System.currentTimeMillis()
             )
         }

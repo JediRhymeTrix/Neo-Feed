@@ -6,7 +6,8 @@ internal data class WideDeckExpansion(
 )
 
 private const val MIN_USEFUL_SPACE_DP = 40
-private const val MAX_EXPANSION_DP = 168
+private const val MAX_TRACKER_DP = 168
+private const val MAX_WEATHER_DP = 420
 
 /**
  * Only the shorter, naturally measured wide-deck column can expand. Because this
@@ -22,9 +23,9 @@ internal fun decideWideDeckExpansion(
     val delta = trackersNaturalDp.toLong() - weatherNaturalDp.toLong()
     return when {
         delta >= MIN_USEFUL_SPACE_DP ->
-            WideDeckExpansion(weatherExtraDp = delta.coerceAtMost(MAX_EXPANSION_DP.toLong()).toInt())
+            WideDeckExpansion(weatherExtraDp = delta.coerceAtMost(MAX_WEATHER_DP.toLong()).toInt())
         delta <= -MIN_USEFUL_SPACE_DP ->
-            WideDeckExpansion(trackersExtraDp = (-delta).coerceAtMost(MAX_EXPANSION_DP.toLong()).toInt())
+            WideDeckExpansion(trackersExtraDp = (-delta).coerceAtMost(MAX_TRACKER_DP.toLong()).toInt())
         else -> WideDeckExpansion()
     }
 }

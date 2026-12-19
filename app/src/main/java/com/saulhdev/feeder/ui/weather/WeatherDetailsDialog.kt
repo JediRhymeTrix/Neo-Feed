@@ -58,7 +58,8 @@ internal fun weatherDetailMetrics(weather: WeatherData): List<Pair<WeatherDetail
         add(WeatherDetailMetric.WIND to weather.windLabel())
         add(WeatherDetailMetric.PRECIPITATION to
             if (weather.precipitation.isFinite() && weather.precipitation >= 0) weather.precipLabel() else "—")
-        add(WeatherDetailMetric.RANGE to "${weather.maxTemp.roundToInt()}° / ${weather.minTemp.roundToInt()}°")
+        if (weather.rangeAvailable && weather.maxTemp.isFinite() && weather.minTemp.isFinite())
+            add(WeatherDetailMetric.RANGE to "${weather.maxTemp.roundToInt()}° / ${weather.minTemp.roundToInt()}°")
         weather.rainChance?.takeIf { it in 0..100 }?.let { add(WeatherDetailMetric.RAIN_CHANCE to "$it%") }
     }
 
@@ -132,6 +133,17 @@ internal fun WeatherDetailsContent(weather: WeatherData, onClose: () -> Unit) {
                             }
                         }
                     }
+                }
+                val locale = LocalConfiguration.current.locales[0]
+                weather.daily.forEach { day ->
+                    val date = runCatching { java.time.LocalDate.parse(day.date) }.getOrNull() ?: return@forEach
+                    if (!day.high.isFinite() || !day.low.isFinite() || day.low > day.high) return@forEach
+                    val heading = date.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", locale))
+                    val range = stringResource(R.string.weather_max_min,
+                        "${day.high.roundToInt()}${weather.unit}", "${day.low.roundToInt()}${weather.unit}")
+                    val condition = day.code?.let { stringResource(WeatherCode.getDescriptionRes(it)) }
+                    Text(listOfNotNull(heading, condition, range).joinToString("  ·  "),
+                        Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium)
                 }
                 if (weather.source.isNotBlank()) {
                     Text(weather.source, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelSmall,

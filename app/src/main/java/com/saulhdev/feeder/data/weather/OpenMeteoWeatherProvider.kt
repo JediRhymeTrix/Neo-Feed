@@ -58,17 +58,29 @@ class OpenMeteoProvider : WeatherProvider() {
             val temp = current.optDouble("temperature_2m", 0.0)
             val apparentTemp = current.optDouble("apparent_temperature", temp)
             val weatherCode = current.optInt("weather_code", 0)
-            val humidity = current.optInt("relative_humidity_2m", 0)
-            val wind = current.optDouble("wind_speed_10m", 0.0)
+            val humidity = current.optInt("relative_humidity_2m", -1)
+            val wind = current.optDouble("wind_speed_10m", -1.0)
             val precipitation = current.optDouble("precipitation", 0.0)
             val isDay = current.optInt("is_day", 1) == 1
 
             var maxTemp = temp
             var minTemp = temp
-            if (json.has("daily")) {
-                val daily = json.getJSONObject("daily")
+            var hasRange = false
+            val outlook = mutableListOf<DailyOutlook>()
+            json.optJSONObject("daily")?.let { daily ->
                 val maxArr = daily.optJSONArray("temperature_2m_max")
                 val minArr = daily.optJSONArray("temperature_2m_min")
+                val dates = daily.optJSONArray("time")
+                val codes = daily.optJSONArray("weather_code")
+                for (i in 0 until minOf(3, dates?.length() ?: 0)) {
+                    val date = dates?.optString(i).orEmpty()
+                    val high = maxArr?.optDouble(i) ?: continue
+                    val low = minArr?.optDouble(i) ?: continue
+                    if (!high.isFinite() || !low.isFinite() || low > high) continue
+                    if (runCatching { java.time.LocalDate.parse(date) }.isFailure) continue
+                    if (i == 0) hasRange = true
+                    outlook.add(DailyOutlook(date, high, low, codes?.optInt(i, -1)?.takeIf { it >= 0 }))
+                }
                 if (maxArr != null && maxArr.length() > 0) maxTemp = maxArr.optDouble(0, temp)
                 if (minArr != null && minArr.length() > 0) minTemp = minArr.optDouble(0, temp)
             }
@@ -105,8 +117,8 @@ class OpenMeteoProvider : WeatherProvider() {
                                 rainChance = chance.optInt(i, -1).takeIf { it in 0..100 }
                             }
                             val formattedTime = outputFormat.format(date)
-                            val hTemp = hTempArr.optDouble(i, 0.0)
-                            val hCode = hCodeArr?.optInt(i, 0) ?: 0
+                            val hTemp = hTempArr.optDouble(i).takeIf { it.isFinite() } ?: continue
+                            val hCode = hCodeArr?.optInt(i, -1)?.takeIf { it >= 0 } ?: continue
                             val hDay = (hDayArr?.optInt(i, 1) ?: 1) == 1
                             hourlyList.add(
                                 HourlyWeather(
@@ -136,6 +148,9 @@ class OpenMeteoProvider : WeatherProvider() {
                 unit = unitSymbol,
                 hourly = hourlyList,
                 source = "Open-Meteo",
+                daily = outlook,
+                rangeAvailable = hasRange,
+                apparentAvailable = current.optDouble("apparent_temperature").isFinite(),
                 rainChance = rainChance,
                 lastUpdatedMillis = System.currentTimeMillis()
             )

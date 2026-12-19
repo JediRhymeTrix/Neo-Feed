@@ -10,3 +10,8 @@ internal fun useWideWeatherCard(contentWidthDp: Int, fontScale: Float, hasSuppor
     if (!hasSupportingData || fontScale >= 1.45f) return false
     return contentWidthDp >= (430 * fontScale.coerceIn(1f, 1.20f)).roundToInt()
 }
+
+internal fun weatherArtSize(widthDp: Int, iconDp: Int, fontScale: Float): Int {
+    val target = if (fontScale >= 1.3f) iconDp + 8 else iconDp * 2
+    return target.coerceAtMost((widthDp * .36f).roundToInt()).coerceAtLeast(1)
+}
