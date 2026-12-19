@@ -6,7 +6,7 @@ This is an independent [fork of NeoApplications/Neo-Feed](https://github.com/Neo
 - [Installation and upgrade instructions](INSTALL.txt)
 - [Widget parity checklist](docs/widget-parity.md)
 
-Fork release kits produce an APK locally using the owner's established signing identity. They are not upstream APKs and are not directly installable. The public repository and workflow do not contain the release key, unlock credential, or encrypted owner backup. Do not uninstall an existing installation unless you have verified that its signing certificate differs and exported the data you want to keep.
+Fork releases are directly installable APKs signed by GitHub Actions with the fork’s maintained certificate. The signing key is not in source, runner artifacts, or release files; it is supplied only to the protected signing step. These are not upstream APKs. Do not uninstall an existing installation unless you have verified that its signing certificate differs and exported the data you want to keep.
 
 The information below describes the upstream project.
 

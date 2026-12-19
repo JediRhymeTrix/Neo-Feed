@@ -7,11 +7,11 @@ release. Keep using the same signer to update an existing installation.
 
 For the maintained release signer
 ---------------------------------
-Download the release signing kit. Keep the previously issued encrypted
-signing backup and the matching Termux SSH private key on your device.
-See the kit's README for its filename and exact local signing command.
-Open the resulting APK only after the script reports it verified.
-Never upload the SSH key, decrypted release archive, or keystore password.
+Download the signed APK and matching SHA-256 file from GitHub Releases.
+Verify the checksum if possible, then open the APK in Android. An update
+requires the same signing certificate and a newer version. Do not uninstall
+a matching existing fork build before updating. CI signs trusted default
+branch builds; experimental PRs do not receive the release key.
 
 For a first migration
 ---------------------

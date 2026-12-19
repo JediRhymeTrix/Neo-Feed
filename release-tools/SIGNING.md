@@ -51,3 +51,18 @@ the same commit's signed artifact, and checks the checksum, package, version,
 alignment, v2 scheme and signer again before publishing those exact bytes. If
 the signing run hasn't completed, rerun the tag workflow afterward. Artifacts
 are retained for 30 days. Increment Android's versionCode for every new update.
+
+### One-time key setup for this repository
+
+The signing environment is `neo-feed-release` and permits only `main`.
+From Termux, authenticate GitHub CLI as the repository owner, then download
+and run `release-tools/configure-actions-signing.sh` using the same private
+SSH key that opened your encrypted signing backup. It verifies the certificate
+before sending the two encrypted environment secrets directly to GitHub.
+Never paste credentials into chat, Git, or a workflow file.
+
+For a simpler release, choose **Actions → Android CI and signed releases →
+Run workflow** from **main**, and select **Publish the signed APK as a
+prerelease for this version**. The APK is signed, uploaded by the signing
+job, and independently verified in the separate publication job. An existing
+version tag is never changed.
