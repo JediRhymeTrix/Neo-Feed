@@ -137,7 +137,16 @@ private class CsvRows(reader: Reader) {
     }
 }
 
-internal data class StockQuote(val price: Double, val percent: Double?, val asOf: Instant)
+internal data class StockQuote(
+    val price: Double,
+    val percent: Double?,
+    val asOf: Instant,
+    val change: Double? = null,
+    val open: Double? = null,
+    val high: Double? = null,
+    val low: Double? = null,
+    val previousClose: Double? = null,
+)
 internal class FinnhubQuotes(client: OkHttpClient) {
     private val safeClient = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
     suspend fun quote(symbol: String, key: String): StockQuote = withContext(Dispatchers.IO) {
@@ -153,7 +162,13 @@ internal class FinnhubQuotes(client: OkHttpClient) {
             val price = p.optDouble("c")
             val time = p.optLong("t")
             check(price.isFinite() && price > 0 && time > 0) { "No quote available." }
-            StockQuote(price, p.optDouble("dp").takeIf { it.isFinite() }, Instant.ofEpochSecond(time))
+            fun priceField(key: String) = p.optDouble(key).takeIf { it.isFinite() && it > 0 }
+            StockQuote(
+                price, p.optDouble("dp").takeIf { it.isFinite() }, Instant.ofEpochSecond(time),
+                p.optDouble("d").takeIf { it.isFinite() },
+                open = priceField("o"), high = priceField("h"), low = priceField("l"),
+                previousClose = priceField("pc"),
+            )
         }
     }
 }

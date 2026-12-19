@@ -16,6 +16,7 @@ import com.saulhdev.feeder.ui.navigation.Routes
 import com.saulhdev.feeder.ui.theme.CardTheme
 import com.saulhdev.feeder.utils.ApplicationCoroutineScope
 import com.saulhdev.feeder.utils.RelativeTimeHelper
+import com.saulhdev.feeder.utils.articleSummaryUrl
 import com.saulhdev.feeder.utils.extensions.launchView
 import com.saulhdev.feeder.utils.extensions.safeShareIntent
 import com.saulhdev.feeder.utils.extensions.safeStartActivity
@@ -90,6 +91,12 @@ object StoryCardBinder : FeedBinder {
             context.safeShareIntent(content.link, content.title)
         }
 
+        val summaryUrl = articleSummaryUrl(content.link)
+        binding.summaryButton.visibility = if (summaryUrl != null) View.VISIBLE else View.GONE
+        binding.summaryButton.setOnClickListener {
+            summaryUrl?.let { context.launchView(it) }
+        }
+
         binding.root.setOnClickListener {
             if (prefs.openInBrowser.getValue()) {
                 view.context.launchView(content.link)
@@ -126,6 +133,8 @@ object StoryCardBinder : FeedBinder {
         binding.storyDate.setTextColor(theme.get(CardTheme.Colors.TEXT_COLOR_SECONDARY.ordinal))
         binding.storySummary.setTextColor(theme.get(CardTheme.Colors.TEXT_COLOR_SECONDARY.ordinal))
         binding.shareButton.iconTint =
+            ColorStateList.valueOf(theme.get(CardTheme.Colors.TEXT_COLOR_PRIMARY.ordinal))
+        binding.summaryButton.iconTint =
             ColorStateList.valueOf(theme.get(CardTheme.Colors.TEXT_COLOR_PRIMARY.ordinal))
         binding.saveButton.iconTint =
             ColorStateList.valueOf(theme.get(CardTheme.Colors.TEXT_COLOR_PRIMARY.ordinal))

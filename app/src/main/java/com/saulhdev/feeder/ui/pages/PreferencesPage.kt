@@ -62,7 +62,9 @@ import com.saulhdev.feeder.ui.components.dialog.BaseDialog
 import com.saulhdev.feeder.ui.components.dialog.StringSelectionPrefDialogUI
 import com.saulhdev.feeder.ui.components.dialog.StringTextPrefDialogUI
 import com.saulhdev.feeder.ui.components.dialog.ThemePrefDialogUI
+import com.saulhdev.feeder.ui.components.preferences.BasePreference
 import com.saulhdev.feeder.ui.components.preferences.PreferenceGroup
+import com.saulhdev.feeder.ui.theme.displayFeedTitle
 import com.saulhdev.feeder.utils.LocationHelper
 import org.koin.compose.koinInject
 
@@ -101,7 +103,8 @@ fun PreferencesPage(
             prefs.removeDuplicates,
         )
     val filterPrefs = listOf(prefs.blockedWords)
-    val themePrefs = listOf(prefs.appTheme, prefs.followLauncherNightMode, prefs.feedTitle, prefs.frostedSurfaces, prefs.showLocalDoodle, prefs.showGoogleShortcuts)
+    val themePrefs = listOf(prefs.appTheme, prefs.followLauncherNightMode, prefs.frostedSurfaces, prefs.showLocalDoodle, prefs.showGoogleShortcuts)
+    val currentFeedTitle by prefs.feedTitle.getState()
     val isWeatherEnabled by prefs.weatherProvider.getState()
     val selectedWeatherProvider by prefs.weatherProvider.getState2()
 
@@ -115,7 +118,10 @@ fun PreferencesPage(
             } else null,
             prefs.weatherUnit,
             prefs.weatherCity,
+            prefs.overlayWeatherHeight.takeIf { isWeatherEnabled },
+            prefs.overlayWeatherComplexity.takeIf { isWeatherEnabled },
         )
+    val showGoogleLinks by prefs.showGoogleShortcuts.getState()
     val showStocks by prefs.showStockTiles.getState()
     val showSports by prefs.showSportsTiles.getState()
     val microPrefs = listOfNotNull(prefs.showStockTiles, prefs.showSportsTiles,
@@ -142,6 +148,14 @@ fun PreferencesPage(
                 ),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            item(key = R.string.pref_feed_title) {
+                BasePreference(
+                    titleId = R.string.pref_feed_title,
+                    summary = displayFeedTitle(currentFeedTitle, stringResource(R.string.app_name)),
+                    index = 0,
+                    onClick = { onPrefDialog(prefs.feedTitle) },
+                )
+            }
             item(key = R.string.pref_cat_overlay) {
                 PreferenceGroup(
                     stringResource(id = R.string.pref_cat_overlay),
@@ -149,6 +163,16 @@ fun PreferencesPage(
                     onNavigate = onNavigate,
                     onPrefDialog = onPrefDialog,
                 )
+            }
+            if (showGoogleLinks) {
+                item(key = "google_link_buttons") {
+                    TextButton(onClick = {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/finance/"))) }
+                    }) { Text(stringResource(R.string.google_finance_link)) }
+                    TextButton(onClick = {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=sports+scores"))) }
+                    }) { Text(stringResource(R.string.google_sports_link)) }
+                }
             }
             item(key = R.string.pref_micro_tiles) {
                 PreferenceGroup(stringResource(R.string.pref_micro_tiles), prefs = microPrefs,

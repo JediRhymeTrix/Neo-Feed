@@ -241,6 +241,34 @@ class FeedPreferences private constructor(val context: Context) : KoinComponent 
         defaultValue = ""
     )
 
+    val overlayWeatherHeight = StringSelectionPref(
+        titleId = R.string.pref_overlay_weather_height,
+        icon = Phosphor.BracketsSquare,
+        key = stringPreferencesKey("overlay_weather_height"),
+        dataStore = dataStore,
+        defaultValue = "auto",
+        entries = mapOf(
+            "auto" to context.getString(R.string.overlay_weather_auto),
+            "short" to context.getString(R.string.overlay_weather_short),
+            "standard" to context.getString(R.string.overlay_weather_standard),
+            "roomy" to context.getString(R.string.overlay_weather_roomy),
+        ),
+    )
+
+    val overlayWeatherComplexity = StringSelectionPref(
+        titleId = R.string.pref_overlay_weather_complexity,
+        icon = Phosphor.CloudArrowDown,
+        key = stringPreferencesKey("overlay_weather_complexity"),
+        dataStore = dataStore,
+        defaultValue = "auto",
+        entries = mapOf(
+            "auto" to context.getString(R.string.overlay_weather_auto),
+            "now" to context.getString(R.string.overlay_weather_now),
+            "metrics" to context.getString(R.string.overlay_weather_metrics),
+            "forecast" to context.getString(R.string.overlay_weather_forecast),
+        ),
+    )
+
     val weatherPermissionDismissed = BooleanPref(
         titleId = R.string.weather_dismiss_permission,
         icon = Phosphor.CloudArrowDown,

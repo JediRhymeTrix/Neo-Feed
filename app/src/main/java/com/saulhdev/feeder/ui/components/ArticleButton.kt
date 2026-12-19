@@ -39,7 +39,13 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.saulhdev.feeder.R
+import com.saulhdev.feeder.utils.articleSummaryUrl
+import com.saulhdev.feeder.utils.extensions.launchView
 import com.saulhdev.feeder.ui.icons.Phosphor
+import com.saulhdev.feeder.ui.icons.phosphor.BookOpenUser
 import com.saulhdev.feeder.ui.icons.phosphor.HeartStraight
 import com.saulhdev.feeder.ui.icons.phosphor.HeartStraightFill
 import com.saulhdev.feeder.ui.icons.phosphor.ShareNetwork
@@ -138,6 +144,18 @@ fun ShareButton(onClick: () -> Unit) {
     }
 }
 
+
+@Composable
+internal fun ArticleSummaryButton(articleUrl: String?) {
+    val context = LocalContext.current
+    val target = remember(articleUrl) { articleSummaryUrl(articleUrl) } ?: return
+    IconButton(onClick = { context.launchView(target) }) {
+        Icon(
+            imageVector = Phosphor.BookOpenUser,
+            contentDescription = stringResource(R.string.action_open_smry),
+        )
+    }
+}
 
 @Preview
 @Composable

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pref_overlay_weather_height">Launcher weather height</string>
+    <string name="pref_overlay_weather_complexity">Launcher weather detail</string>
+    <string name="overlay_weather_auto">Adaptive</string>
+    <string name="overlay_weather_short">Short</string>
+    <string name="overlay_weather_standard">Standard</string>
+    <string name="overlay_weather_roomy">Roomy</string>
+    <string name="overlay_weather_now">Current conditions</string>
+    <string name="overlay_weather_metrics">Conditions and metrics</string>
+    <string name="overlay_weather_forecast">Full hourly forecast</string>
+    <string name="overlay_weather_hour_accessibility">%1$s, %2$s, %3$s</string>
+</resources>

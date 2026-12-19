@@ -62,6 +62,7 @@ import kotlinx.datetime.toJavaLocalDateTime
 import kotlinx.datetime.toLocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import com.saulhdev.feeder.utils.articleSummaryUrl
 import java.util.Locale
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
@@ -171,6 +172,7 @@ fun ArticlePage(
                     text = { Text(text = stringResource(id = R.string.share)) }
                 )
                 DropdownMenuItem(
+                    enabled = articleSummaryUrl(currentUrl) != null,
                     leadingIcon = {
                         Icon(
                             Phosphor.BookOpenUser,
@@ -179,7 +181,7 @@ fun ArticlePage(
                     },
                     onClick = {
                         hideMenu()
-                        context.launchView("https://www.smry.ai/$currentUrl")
+                        articleSummaryUrl(currentUrl)?.let { context.launchView(it) }
                     },
                     text = { Text(text = stringResource(id = R.string.action_open_smry)) }
                 )

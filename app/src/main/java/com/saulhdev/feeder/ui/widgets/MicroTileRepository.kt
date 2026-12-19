@@ -57,7 +57,7 @@ internal class MicroTileRepository(context: Context, client: OkHttpClient) {
 
     fun preview(markets: Boolean, sports: Boolean, rawSymbols: String, rawTeams: String, city: String): List<MicroTile> =
         (if (markets) symbolList(rawSymbols).map { marketTile(it, null) } else emptyList()) +
-            (if (sports) teamList(rawTeams, city).map { MicroTile(it, "NFL schedule", sportsUrl(it)) } else emptyList())
+            (if (sports) teamList(rawTeams, city).map { scheduleTile(it, false) } else emptyList())
 
     suspend fun load(markets: Boolean, sports: Boolean, rawSymbols: String, rawTeams: String, city: String): List<MicroTile> =
         withContext(Dispatchers.IO) {
@@ -76,7 +76,7 @@ internal class MicroTileRepository(context: Context, client: OkHttpClient) {
                             syms.map { s -> async { s to attempt { stock.quote(s, token) } } }.map { it.await() }.toMap()
                         }
                         val rows = syms.sortedByDescending { quotes[it]?.percent?.let { n -> kotlin.math.abs(n) } ?: -1.0 }
-                            .map { marketTile(it, quotes[it]) }
+                            .map { marketTile(it, quotes[it], !token.isNullOrBlank()) }
                         cachedStocks = Cache(marketKey, now, rows, 15 * 60_000L)
                         rows
                     }
@@ -88,10 +88,11 @@ internal class MicroTileRepository(context: Context, client: OkHttpClient) {
                             (r.upcoming.take(3) + r.recent.take(3)).map { g ->
                                 val subtitle = if (g.scored) "${g.awayScore}–${g.homeScore} · posted"
                                 else g.kickoff?.let(clock::format) ?: "${g.date} ET"
-                                MicroTile("${g.away} @ ${g.home}", "$subtitle · nflverse", sportsUrl("${g.away} ${g.home}"))
+                                MicroTile("${g.away} @ ${g.home}", "$subtitle · nflverse", NFL_URL,
+                                    details = MicroTileDetails.Sports(g, noResults = false))
                             }
                         }.orEmpty().ifEmpty {
-                            teams.map { MicroTile(it, "NFL schedule · no current result", sportsUrl(it)) }
+                            teams.map { scheduleTile(it, true) }
                         }
                         cachedSports = Cache(sportsKey, now, rows, if (results == null) 15 * 60_000L else 60 * 60_000L)
                         rows
@@ -109,14 +110,20 @@ internal class MicroTileRepository(context: Context, client: OkHttpClient) {
     private fun split(raw: String, pattern: Regex) = raw.split(',', '\n', ' ')
         .map { it.trim().uppercase(Locale.ROOT) }.filter { pattern.matches(it) }.distinct()
 
-    private fun marketTile(symbol: String, quote: StockQuote?): MicroTile {
-        val line = quote?.let {
-            val price = String.format(Locale.US, "%.2f", it.price)
-            val pct = it.percent?.let { n -> String.format(Locale.US, " %+.1f%%", n) }.orEmpty()
-            "$price$pct · ${clock.format(it.asOf)} · Finnhub"
-        } ?: "Watchlist · open quote"
-        return MicroTile(symbol, line, "https://finance.yahoo.com/quote/$symbol/")
+    private fun marketTile(symbol: String, quote: StockQuote?, hasKey: Boolean? = null): MicroTile {
+        return MicroTile(
+            symbol, "", "https://finance.yahoo.com/quote/$symbol/",
+            stock = stockTilePresentation(quote, clock),
+            details = MicroTileDetails.Stock(quote, hasKey),
+        )
     }
 
-    private fun sportsUrl(term: String) = "https://www.nfl.com/schedules/"
+    private fun scheduleTile(team: String, noResults: Boolean) = MicroTile(
+        team, if (noResults) "NFL schedule · no current result" else "NFL schedule", NFL_URL,
+        details = MicroTileDetails.Sports(game = null, noResults = noResults),
+    )
+
+    companion object {
+        private const val NFL_URL = "https://www.nfl.com/schedules/"
+    }
 }

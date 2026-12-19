@@ -143,6 +143,8 @@ fun BookmarkItem(
 
                     Spacer(modifier = Modifier.size(8.dp))
 
+                    ArticleSummaryButton(article.link)
+
                     ShareButton {
                         val intent = Intent.createChooser(
                             Intent(Intent.ACTION_SEND).apply {

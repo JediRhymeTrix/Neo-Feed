@@ -1,70 +1,49 @@
 package com.saulhdev.feeder.ui.widgets
 
 import android.content.Context
-import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.net.Uri
-import android.view.Gravity
 import android.view.View
-import android.widget.LinearLayout
-import android.widget.TextView
+import android.widget.FrameLayout
+import androidx.appcompat.view.ContextThemeWrapper
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.saulhdev.feeder.R
 import com.saulhdev.feeder.data.content.FeedPreferences
 import java.time.LocalDate
 import kotlin.math.roundToInt
 import org.koin.compose.koinInject
 
-internal fun localDoodleView(context: Context, showDoodle: Boolean, showLinks: Boolean): View {
+internal fun localDoodleView(context: Context, expanded: Boolean = false): View {
     fun dp(n: Int) = (n * context.resources.displayMetrics.density).roundToInt()
-    fun open(url: String) {
-        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-    }
-    fun link(text: String, url: String) = TextView(context).apply {
-        this.text = text
-        gravity = Gravity.CENTER
-        minHeight = dp(48)
-        setPadding(dp(12), dp(8), dp(12), dp(8))
-        isFocusable = true
-        setOnClickListener { open(url) }
-    }
-    return LinearLayout(context).apply {
-        orientation = LinearLayout.VERTICAL
+    return FrameLayout(context).apply {
         setPadding(dp(8), dp(4), dp(8), dp(4))
-        if (showDoodle) {
-            val artwork = LocalSeasonalArt(context).apply {
-                contentDescription = "Local daily artwork. Open Google Doodles archive."
-                isFocusable = true
-                setOnClickListener { open("https://doodles.google/") }
-            }
-            addView(artwork, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(66)))
-            addView(link("Daily doodle · local artwork · Google Doodles archive", "https://doodles.google/"))
+        val artwork = LocalSeasonalArt(context).apply {
+            contentDescription = context.getString(R.string.daily_artwork_description)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
         }
-        if (showLinks) {
-            addView(LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                val stock = link("Google Finance", "https://www.google.com/finance/")
-                val sports = link("Google sports", "https://www.google.com/search?q=sports+scores")
-                addView(stock, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                addView(sports, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            })
+        val artHeight = if (expanded) {
+            (context.resources.configuration.screenHeightDp * .40f).roundToInt().coerceIn(120, 360)
+        } else 66
+        addView(artwork, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(artHeight)))
+        if (!expanded) artwork.setOnClickListener { anchor ->
+            val themed = ContextThemeWrapper(context, R.style.AppTheme)
+            val largerArt = localDoodleView(themed, expanded = true)
+            val dialog = MaterialAlertDialogBuilder(themed).setView(largerArt).create()
+            largerArt.setOnClickListener { dialog.dismiss() }
+            showWidgetDialog(context, anchor, dialog)
         }
     }
 }
 
 @Composable
-internal fun DailyDoodleAndLinks(modifier: Modifier = Modifier, prefs: FeedPreferences = koinInject()) {
+internal fun DailyDoodle(modifier: Modifier = Modifier, prefs: FeedPreferences = koinInject()) {
     val doodle by prefs.showLocalDoodle.getState()
-    val links by prefs.showGoogleShortcuts.getState()
-    if (doodle || links) {
-        androidx.compose.runtime.key(doodle, links) {
-            AndroidView(factory = { localDoodleView(it, doodle, links) }, modifier = modifier)
-        }
-    }
+    if (doodle) AndroidView(factory = { localDoodleView(it) }, modifier = modifier)
 }
 
 private class LocalSeasonalArt(context: Context) : View(context) {

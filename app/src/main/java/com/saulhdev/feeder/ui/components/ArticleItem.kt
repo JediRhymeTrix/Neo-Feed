@@ -161,6 +161,8 @@ fun ArticleItem(
 
                     Spacer(modifier = Modifier.size(8.dp))
 
+                    ArticleSummaryButton(content.link)
+
                     ShareButton {
                         val intent = Intent.createChooser(
                             Intent(Intent.ACTION_SEND).apply {

@@ -13,7 +13,6 @@ import android.util.Log
 import android.util.SparseIntArray
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.view.ContextThemeWrapper
@@ -37,7 +36,6 @@ import com.saulhdev.feeder.R
 import com.saulhdev.feeder.data.content.FeedPreferences
 import com.saulhdev.feeder.data.entity.MenuItem
 import com.saulhdev.feeder.data.entity.NeoTheme
-import com.saulhdev.feeder.data.weather.WeatherCode
 import com.saulhdev.feeder.data.weather.WeatherRepository
 import com.saulhdev.feeder.data.weather.WeatherState
 import com.saulhdev.feeder.manager.localrss.SyncRestClient
@@ -52,7 +50,9 @@ import com.saulhdev.feeder.ui.theme.displayFeedTitle
 import com.saulhdev.feeder.ui.views.AbstractFloatingView
 import com.saulhdev.feeder.ui.views.DialogMenu
 import com.saulhdev.feeder.ui.views.FilterBottomSheet
+import com.saulhdev.feeder.ui.weather.OverlayWeatherCard
 import com.saulhdev.feeder.ui.weather.WeatherDialogHelper
+import com.saulhdev.feeder.ui.weather.weatherCardLayout
 import com.saulhdev.feeder.ui.widgets.MicroTile
 import com.saulhdev.feeder.ui.widgets.MicroTileRepository
 import com.saulhdev.feeder.ui.widgets.localDoodleView
@@ -73,8 +73,6 @@ import kotlinx.coroutines.plus
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import org.koin.java.KoinJavaComponent.inject
-import com.saulhdev.feeder.data.weather.windLabel
-import com.saulhdev.feeder.data.weather.humidityLabel
 import kotlin.math.roundToInt
 
 class OverlayView(
@@ -134,12 +132,12 @@ class OverlayView(
         updateTheme()
         initMicroTiles()
         mainScope.launch {
-            combine(prefs.showLocalDoodle.get(), prefs.showGoogleShortcuts.get(), ::Pair)
-                .collect { (doodle, links) ->
+            prefs.showLocalDoodle.get()
+                .collect { doodle ->
                     rootView.findViewById<LinearLayout>(R.id.overlay_daily_doodle).apply {
                         removeAllViews()
-                        visibility = if (doodle || links) View.VISIBLE else View.GONE
-                        if (doodle || links) addView(localDoodleView(context, doodle, links))
+                        visibility = if (doodle) View.VISIBLE else View.GONE
+                        if (doodle) addView(localDoodleView(this@OverlayView))
                     }
                 }
         }
@@ -249,7 +247,7 @@ class OverlayView(
     private fun drawMicroTiles() {
         val host = rootView.findViewById<LinearLayout>(R.id.overlay_micro_tiles)
         renderOverlayTiles(host.context, host, microTiles, palette.surfaceContainerHigh.toArgb(),
-            palette.onSurface.toArgb(), palette.onSurfaceVariant.toArgb())
+            palette.onSurface.toArgb(), palette.onSurfaceVariant.toArgb(), dialogContext = this)
     }
 
     private data class MicroOptions(
@@ -313,25 +311,7 @@ class OverlayView(
             setColorSchemeColors(palette.primary.toArgb())
         }
 
-        val cardBg = theme.get(CardTheme.Colors.CARD_BG.ordinal)
-        val textPrimary = theme.get(CardTheme.Colors.TEXT_COLOR_PRIMARY.ordinal)
-        val textSecondary = theme.get(CardTheme.Colors.TEXT_COLOR_SECONDARY.ordinal)
-        val weatherCard = rootView.findViewById<MaterialCardView>(R.id.weather_card)
-        weatherCard?.let { card ->
-            card.setCardBackgroundColor(cardBg)
-            card.findViewById<TextView>(R.id.weather_city_text)?.setTextColor(textPrimary)
-            card.findViewById<TextView>(R.id.weather_temp_text)?.setTextColor(textPrimary)
-            card.findViewById<TextView>(R.id.weather_desc_text)?.setTextColor(textSecondary)
-            card.findViewById<TextView>(R.id.weather_range_text)?.setTextColor(textSecondary)
-            card.findViewById<TextView>(R.id.weather_humidity_text)?.setTextColor(textSecondary)
-            card.findViewById<TextView>(R.id.weather_wind_text)?.setTextColor(textSecondary)
-            card.findViewById<TextView>(R.id.weather_extra_text)?.setTextColor(textSecondary)
-            card.radius = 26 * context.resources.displayMetrics.density
-            card.strokeColor = palette.outlineVariant.toArgb()
-            card.setCardBackgroundColor(androidx.core.graphics.ColorUtils.blendARGB(
-                cardBg, palette.primaryContainer.toArgb(), 0.20f,
-            ))
-        }
+        drawWeather()
     }
 
     private fun getStatusBarHeight(): Int {
@@ -552,121 +532,64 @@ class OverlayView(
         }
     }
 
+    private data class WeatherOverlayOptions(
+        val enabled: Boolean,
+        val permissionDismissed: Boolean,
+        val state: WeatherState,
+        val height: String,
+        val complexity: String,
+    )
+
+    private var weatherOptions: WeatherOverlayOptions? = null
+    private var overlayWeatherCard: OverlayWeatherCard? = null
+
     private fun initWeather() {
-        val weatherView = rootView.findViewById<View>(R.id.weather_card) ?: return
-
-        syncScope.launch {
-            prefs.weatherProvider.get().collect { enabled ->
-                mainScope.launch {
-                    weatherView.visibility = if (enabled) View.VISIBLE else View.GONE
+        val weatherView = rootView.findViewById<MaterialCardView>(R.id.weather_card) ?: return
+        overlayWeatherCard = OverlayWeatherCard(
+            weatherView,
+            details = { WeatherDialogHelper.showDetails(this, it, weatherView) },
+            retry = { weatherRepo.refreshWeather(force = true) },
+            enableLocation = {
+                val intent = Intent(context, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.safeStartActivity(intent)
+            },
+        )
+        rootView.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) {
+                // Avoid changing children while the launcher window is in the middle of layout.
+                rootView.post { drawWeather() }
+            }
+        }
+        mainScope.launch {
+            combine(
+                prefs.weatherProvider.get(), prefs.weatherPermissionDismissed.get(),
+                weatherRepo.weatherState, prefs.overlayWeatherHeight.get(),
+                prefs.overlayWeatherComplexity.get(), ::WeatherOverlayOptions,
+            ).collect { options ->
+                val wasEnabled = weatherOptions?.enabled
+                weatherOptions = options
+                drawWeather()
+                if (options.enabled && (wasEnabled != true || options.state == WeatherState.Idle)) {
+                    weatherRepo.refreshWeather(force = false)
                 }
             }
         }
+    }
 
-        syncScope.launch {
-            weatherRepo.weatherState.collect { state ->
-                mainScope.launch {
-                    if (!prefs.weatherProvider.getValue()) {
-                        weatherView.visibility = View.GONE
-                        return@launch
-                    }
-
-                    when (state) {
-                        is WeatherState.Success -> {
-                            weatherView.visibility = View.VISIBLE
-                            val weather = state.weather
-                            weatherView.findViewById<TextView>(R.id.weather_city_text)?.text =
-                                weather.cityName
-                            weatherView.findViewById<TextView>(R.id.weather_range_text)?.text =
-                                context.getString(
-                                    R.string.weather_max_min,
-                                    "${weather.maxTemp.roundToInt()}${weather.unit}",
-                                    "${weather.minTemp.roundToInt()}${weather.unit}",
-                                )
-                            weatherView
-                                .findViewById<ImageView>(R.id.weather_condition_icon)
-                                ?.setImageResource(
-                                    WeatherCode.getIconRes(weather.weatherCode, weather.isDay)
-                                )
-                            weatherView.findViewById<TextView>(R.id.weather_temp_text)?.text =
-                                "${weather.temperature.roundToInt()}${weather.unit}"
-                            weatherView
-                                .findViewById<TextView>(R.id.weather_desc_text)
-                                ?.setText(WeatherCode.getDescriptionRes(weather.weatherCode))
-                            weatherView.findViewById<TextView>(R.id.weather_humidity_text)?.text =
-                                weather.humidityLabel()
-                            weatherView.findViewById<TextView>(R.id.weather_wind_text)?.text =
-                                weather.windLabel()
-                            val extra = listOfNotNull(
-                                weather.rainChance?.let { context.getString(R.string.weather_chance_pill, it) },
-                                weather.hourly.take(3).takeIf { it.isNotEmpty() }?.joinToString("  ·  ") {
-                                    "${it.time} ${it.temperature.roundToInt()}°"
-                                },
-                                weather.source.takeIf { it.isNotBlank() },
-                            ).joinToString("  ·  ")
-                            weatherView.findViewById<TextView>(R.id.weather_extra_text)?.apply {
-                                text = extra
-                                visibility = if (extra.isBlank()) View.GONE else View.VISIBLE
-                            }
-                            weatherView.findViewById<View>(R.id.weather_progress)?.visibility =
-                                View.GONE
-
-                            weatherView.setOnClickListener {
-                                WeatherDialogHelper.showDetails(
-                                    this@OverlayView,
-                                    weather,
-                                    weatherView,
-                                )
-                            }
-                        }
-
-                        is WeatherState.Loading -> {
-                            if (weatherView.visibility == View.VISIBLE) {
-                                weatherView.findViewById<View>(R.id.weather_progress)?.visibility =
-                                    View.VISIBLE
-                            }
-                        }
-
-                        is WeatherState.Error -> {
-                            weatherView.findViewById<View>(R.id.weather_progress)?.visibility =
-                                View.GONE
-                            weatherView.setOnClickListener {
-                                weatherRepo.refreshWeather(force = true)
-                            }
-                        }
-
-                        is WeatherState.LocationPermissionRequired -> {
-                            weatherView.findViewById<View>(R.id.weather_extra_text)?.visibility = View.GONE
-                            weatherView.visibility = View.VISIBLE
-                            weatherView
-                                .findViewById<TextView>(R.id.weather_city_text)
-                                ?.setText(R.string.weather_location_permission_required)
-                            weatherView.findViewById<TextView>(R.id.weather_temp_text)?.text = "--"
-                            weatherView
-                                .findViewById<TextView>(R.id.weather_desc_text)
-                                ?.setText(R.string.weather_enable_location)
-                            weatherView.findViewById<TextView>(R.id.weather_range_text)?.text = ""
-                            weatherView.findViewById<TextView>(R.id.weather_humidity_text)?.text =
-                                "--"
-                            weatherView.findViewById<TextView>(R.id.weather_wind_text)?.text = "--"
-                            weatherView.findViewById<View>(R.id.weather_progress)?.visibility =
-                                View.GONE
-                            weatherView.setOnClickListener {
-                                val intent =
-                                    Intent(context, MainActivity::class.java).apply {
-                                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                                    }
-                                context.startActivity(intent)
-                            }
-                        }
-
-                        is WeatherState.Idle -> {
-                            weatherRepo.refreshWeather(false)
-                        }
-                    }
-                }
-            }
-        }
+    private fun drawWeather() {
+        if (!::palette.isInitialized) return
+        val options = weatherOptions ?: return
+        val metrics = rootView.resources.displayMetrics
+        val configuration = rootView.resources.configuration
+        val widthDp = if (rootView.width > 0) (rootView.width / metrics.density).roundToInt()
+            else configuration.screenWidthDp
+        val heightDp = if (rootView.height > 0) (rootView.height / metrics.density).roundToInt()
+            else configuration.screenHeightDp
+        overlayWeatherCard?.bind(
+            options.enabled, options.permissionDismissed, options.state, palette,
+            weatherCardLayout(options.complexity, options.height, widthDp, heightDp, configuration.fontScale),
+        )
     }
 
     private fun createMenuList(): List<MenuItem> {

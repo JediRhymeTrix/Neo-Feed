@@ -104,6 +104,16 @@
                         app:iconSize="24dp" />
 
                     <com.google.android.material.button.MaterialButton
+                        android:id="@+id/summary_button"
+                        style="@style/Widget.Material3.Button.IconButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center"
+                        android:contentDescription="@string/action_open_smry"
+                        app:icon="@drawable/ic_article_summary"
+                        app:iconSize="24dp" />
+
+                    <com.google.android.material.button.MaterialButton
                         android:id="@+id/share_button"
                         style="@style/Widget.Material3.Button.IconButton"
                         android:layout_width="wrap_content"
