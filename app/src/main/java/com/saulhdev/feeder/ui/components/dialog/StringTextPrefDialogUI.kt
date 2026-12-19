@@ -41,6 +41,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import com.saulhdev.feeder.data.content.StringTextPref
 import kotlinx.coroutines.launch
 
@@ -77,6 +79,7 @@ fun StringTextPrefDialogUI(
                 value = textValue,
                 onValueChange = { textValue = it },
                 singleLine = true,
+                visualTransformation = if (pref.secret) PasswordVisualTransformation() else VisualTransformation.None,
                 modifier = Modifier.fillMaxWidth()
             )
             Row(

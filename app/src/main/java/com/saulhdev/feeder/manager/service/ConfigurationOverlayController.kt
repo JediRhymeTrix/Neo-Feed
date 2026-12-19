@@ -13,6 +13,6 @@ class ConfigurationOverlayController(private val service: Service) : OverlaysCon
         clientVersion: Int
     ): OverlayController {
         val context = if (configuration != null) service.createConfigurationContext(configuration) else service
-        return OverlayView(context)
+        return OverlayView(context, configuration?.uiMode ?: Configuration.UI_MODE_NIGHT_UNDEFINED)
     }
 }

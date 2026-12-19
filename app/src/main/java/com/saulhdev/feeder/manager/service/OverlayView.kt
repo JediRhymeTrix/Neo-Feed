@@ -5,17 +5,19 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.util.SparseIntArray
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
-import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.view.ContextThemeWrapper
-import androidx.core.content.ContextCompat
+import androidx.compose.material3.ColorScheme
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -33,6 +35,7 @@ import com.saulhdev.feeder.NeoApp
 import com.saulhdev.feeder.R
 import com.saulhdev.feeder.data.content.FeedPreferences
 import com.saulhdev.feeder.data.entity.MenuItem
+import com.saulhdev.feeder.data.entity.NeoTheme
 import com.saulhdev.feeder.data.weather.WeatherCode
 import com.saulhdev.feeder.data.weather.WeatherRepository
 import com.saulhdev.feeder.data.weather.WeatherState
@@ -41,13 +44,14 @@ import com.saulhdev.feeder.ui.feed.FeedAdapter
 import com.saulhdev.feeder.ui.navigation.Routes
 import com.saulhdev.feeder.ui.theme.CardTheme
 import com.saulhdev.feeder.ui.theme.OverlayThemeHolder
+import com.saulhdev.feeder.ui.theme.resolveFeedColorScheme
+import com.saulhdev.feeder.ui.theme.feedCardSurface
+import com.saulhdev.feeder.ui.theme.resolveOverlayDarkMode
 import com.saulhdev.feeder.ui.views.AbstractFloatingView
 import com.saulhdev.feeder.ui.views.DialogMenu
 import com.saulhdev.feeder.ui.views.FilterBottomSheet
 import com.saulhdev.feeder.ui.weather.WeatherDialogHelper
-import com.saulhdev.feeder.utils.Android
 import com.saulhdev.feeder.utils.LinearLayoutManagerWrapper
-import com.saulhdev.feeder.utils.extensions.isDark
 import com.saulhdev.feeder.utils.extensions.safeStartActivity
 import com.saulhdev.feeder.utils.extensions.setCustomTheme
 import com.saulhdev.feeder.viewmodels.ArticleListViewModel
@@ -56,18 +60,26 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import org.koin.java.KoinJavaComponent.inject
+import com.saulhdev.feeder.data.weather.windLabel
+import com.saulhdev.feeder.data.weather.humidityLabel
 import kotlin.math.roundToInt
 
-class OverlayView(val context: Context) :
+class OverlayView(
+    val context: Context,
+    private val launcherUiMode: Int,
+) :
     OverlayController(context, R.style.AppTheme, R.style.WindowTheme),
     KoinComponent,
     OverlayBridge.OverlayBridgeCallback {
     private lateinit var themeHolder: OverlayThemeHolder
+    private lateinit var palette: ColorScheme
+    private var lastSystemDark: Boolean? = null
     private val syncScope = CoroutineScope(Dispatchers.IO) + CoroutineName("NeoFeedSync")
     private val mainScope = CoroutineScope(Dispatchers.Main)
     private val viewModel: ArticleListViewModel by inject(ArticleListViewModel::class.java)
@@ -106,19 +118,11 @@ class OverlayView(val context: Context) :
         AbstractFloatingView.closeAllOpenViews(context)
 
         themeHolder = OverlayThemeHolder(this)
-        setUpdatedTheme()
-        val bgColor = themeHolder.currentTheme.get(CardTheme.Colors.OVERLAY_BG.ordinal)
-        val color =
-            (prefs.overlayTransparency.getValue() * 255.0f).toInt() shl
-                24 or
-                (bgColor and 0x00ffffff)
-        getWindow().setBackgroundDrawable(color.toDrawable())
-        setPanelBackgroundEnabled(false)
-
         initInsets()
         initRecyclerView()
         initHeader()
         initWeather()
+        updateTheme()
 
         syncScope.launch {
             viewModel.articleListState.collect { state ->
@@ -132,12 +136,12 @@ class OverlayView(val context: Context) :
                 }
             }
         }
-        syncScope.launch {
-            prefs.appTheme.get().collect { theme ->
-                mainScope.launch {
-                    applyNewTheme()
-                }
-            }
+        mainScope.launch {
+            combine(prefs.appTheme.get(), prefs.followLauncherNightMode.get(), ::Pair)
+                .collect { (theme, followLauncher) -> updateTheme(theme, followLauncher) }
+        }
+        mainScope.launch {
+            prefs.overlayTransparency.get().collect { applyBackgrounds(it) }
         }
         NeoApp.bridge.setCallback(this)
 
@@ -167,6 +171,9 @@ class OverlayView(val context: Context) :
 
     override fun onResume() {
         super.onResume()
+        if (::adapter.isInitialized && systemDark() != lastSystemDark) {
+            updateTheme()
+        }
         if (pendingCloseOnResume) {
             pendingCloseOnResume = false
             closePanelIfNeeded(1)
@@ -176,51 +183,51 @@ class OverlayView(val context: Context) :
         }
     }
 
-    private fun updateTheme() {
-        setUpdatedTheme()
-        applyPanelBackground()
+    private fun systemDark(): Boolean =
+        (context.applicationContext.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+
+    private fun updateTheme(
+        theme: NeoTheme = prefs.appTheme.getValue(),
+        followLauncher: Boolean = prefs.followLauncherNightMode.getValue(),
+    ) {
+        val systemDark = systemDark()
+        lastSystemDark = systemDark
+        val dark = resolveOverlayDarkMode(theme, systemDark, followLauncher, launcherUiMode)
+        palette = resolveFeedColorScheme(context, theme, dark)
+        themeHolder.setTheme(
+            SparseIntArray().apply {
+                put(CardTheme.Colors.CARD_BG.ordinal, feedCardSurface(palette, isRead = true).toArgb())
+                put(CardTheme.Colors.UNREAD_CARD_BG.ordinal, feedCardSurface(palette, isRead = false).toArgb())
+                put(CardTheme.Colors.TEXT_COLOR_PRIMARY.ordinal, palette.onSurface.toArgb())
+                put(CardTheme.Colors.TEXT_COLOR_SECONDARY.ordinal, palette.onSurfaceVariant.toArgb())
+                put(CardTheme.Colors.ACCENT_COLOR.ordinal, palette.primary.toArgb())
+                put(CardTheme.Colors.OVERLAY_BG.ordinal, palette.background.toArgb())
+                put(CardTheme.Colors.IS_LIGHT.ordinal, if (dark) 0 else 1)
+            }
+        )
+        setCustomTheme()
+        applyBackgrounds(prefs.overlayTransparency.getValue())
         updateStubUi()
         adapter.setTheme(themeHolder.currentTheme)
     }
 
-    private fun applyPanelBackground(opacity: Float = prefs.overlayTransparency.getValue()) {
-        val color =
-            if (drawerPanelBackgroundEnabled) {
-                val bgColor = themeHolder.currentTheme.get(CardTheme.Colors.OVERLAY_BG.ordinal)
-                val alpha = opacity.coerceIn(0f, 1f)
-                ((alpha * 255.0f).toInt() shl 24) or (bgColor and 0x00ffffff)
-            } else {
-                Color.TRANSPARENT
-            }
-        rootView.findViewById<View>(R.id.overlay_root).setBackgroundColor(color)
+    private fun applyBackgrounds(opacity: Float) {
+        val alpha = (opacity.coerceIn(0f, 1f) * 255).toInt() shl 24
+        val color = alpha or (palette.background.toArgb() and 0x00ffffff)
+        // Paint the tint once; a second matching translucent layer changes the effective opacity.
+        getWindow().setBackgroundDrawable((if (drawerPanelBackgroundEnabled) Color.TRANSPARENT else color).toDrawable())
+        rootView.findViewById<View>(R.id.overlay_root)
+            .setBackgroundColor(if (drawerPanelBackgroundEnabled) color else Color.TRANSPARENT)
     }
 
     override fun setPanelBackgroundEnabled(enabled: Boolean) {
         drawerPanelBackgroundEnabled = enabled
-        applyPanelBackground()
-    }
-
-    private fun setUpdatedTheme() {
-        val theme = prefs.appTheme.getValue()
-        val isSystemTheme = theme.nightMode == AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
-        val isDarkTheme = theme.nightMode == AppCompatDelegate.MODE_NIGHT_YES
-        themeHolder.setTheme(
-            when {
-                isSystemTheme && theme.blackOnDark -> CardTheme.getThemeBySystem(context, true)
-                isSystemTheme -> CardTheme.getThemeBySystem(context, false)
-                isDarkTheme && theme.blackOnDark -> CardTheme.defaultBlackThemeColors
-                isDarkTheme -> CardTheme.defaultDarkThemeColors
-                else -> CardTheme.defaultLightThemeColors
-            }
-        )
-        setCustomTheme()
+        if (::palette.isInitialized) applyBackgrounds(prefs.overlayTransparency.getValue())
     }
 
     private fun updateStubUi() {
-        val theme =
-            if (themeHolder.currentTheme.get(CardTheme.Colors.OVERLAY_BG.ordinal).isDark())
-                CardTheme.defaultDarkThemeColors
-            else CardTheme.defaultLightThemeColors
+        val theme = themeHolder.currentTheme
         rootView.findViewById<MaterialButton>(R.id.header_settings).iconTint =
             ColorStateList.valueOf(theme.get(CardTheme.Colors.TEXT_COLOR_PRIMARY.ordinal))
 
@@ -234,7 +241,17 @@ class OverlayView(val context: Context) :
             .findViewById<TextView>(R.id.header_title)
             .setTextColor(theme.get(CardTheme.Colors.TEXT_COLOR_PRIMARY.ordinal))
 
-        val cardBg = themeHolder.currentTheme.get(CardTheme.Colors.CARD_BG.ordinal)
+        updateToggleColor(rootView.findViewById(R.id.header_bookmark), bookmarkVisible)
+        rootView.findViewById<FloatingActionButton>(R.id.button_return_to_top)?.apply {
+            backgroundTintList = ColorStateList.valueOf(palette.primaryContainer.toArgb())
+            imageTintList = ColorStateList.valueOf(palette.onPrimaryContainer.toArgb())
+        }
+        rootView.findViewById<SwipeRefreshLayout>(R.id.swipe_to_refresh).apply {
+            setProgressBackgroundColorSchemeColor(palette.surfaceContainer.toArgb())
+            setColorSchemeColors(palette.primary.toArgb())
+        }
+
+        val cardBg = theme.get(CardTheme.Colors.CARD_BG.ordinal)
         val textPrimary = theme.get(CardTheme.Colors.TEXT_COLOR_PRIMARY.ordinal)
         val textSecondary = theme.get(CardTheme.Colors.TEXT_COLOR_SECONDARY.ordinal)
         val weatherCard = rootView.findViewById<MaterialCardView>(R.id.weather_card)
@@ -246,6 +263,12 @@ class OverlayView(val context: Context) :
             card.findViewById<TextView>(R.id.weather_range_text)?.setTextColor(textSecondary)
             card.findViewById<TextView>(R.id.weather_humidity_text)?.setTextColor(textSecondary)
             card.findViewById<TextView>(R.id.weather_wind_text)?.setTextColor(textSecondary)
+            card.findViewById<TextView>(R.id.weather_extra_text)?.setTextColor(textSecondary)
+            card.radius = 26 * context.resources.displayMetrics.density
+            card.strokeColor = palette.outlineVariant.toArgb()
+            card.setCardBackgroundColor(androidx.core.graphics.ColorUtils.blendARGB(
+                cardBg, palette.primaryContainer.toArgb(), 0.20f,
+            ))
         }
     }
 
@@ -349,45 +372,17 @@ class OverlayView(val context: Context) :
     }
 
     private fun updateToggleColor(button: MaterialButton, isChecked: Boolean) {
-        val context = button.context
-        val darkTheme = themeHolder.currentTheme.get(CardTheme.Colors.OVERLAY_BG.ordinal).isDark()
-        val a14 = Android.sdk(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
-        val a12 = Android.sdk(Build.VERSION_CODES.S)
-        val backgroundTint =
-            when {
-                !isChecked -> Color.TRANSPARENT
-
-                a14 && darkTheme ->
-                    ContextCompat.getColor(
-                        context,
-                        android.R.color.system_on_primary_container_dark,
-                    )
-
-                a14 ->
-                    ContextCompat.getColor(
-                        context,
-                        android.R.color.system_primary_container_light,
-                    )
-
-                a12 ->
-                    ContextCompat.getColor(
-                        context,
-                        android.R.color.system_accent1_400,
-                    )
-
-                else ->
-                    ContextCompat.getColor(
-                        context,
-                        R.color.md_theme_primary,
-                    )
-            }
-        button.backgroundTintList = ColorStateList.valueOf(backgroundTint)
+        button.backgroundTintList = ColorStateList.valueOf(
+            if (isChecked) palette.primaryContainer.toArgb() else Color.TRANSPARENT
+        )
+        button.iconTint = ColorStateList.valueOf(
+            if (isChecked) palette.onPrimaryContainer.toArgb() else palette.onSurface.toArgb()
+        )
     }
 
     private fun initHeader() {
         val toggleButton = rootView.findViewById<MaterialButton>(R.id.header_bookmark)
 
-        updateToggleColor(toggleButton, bookmarkVisible)
         toggleButton.setOnClickListener {
             bookmarkCollectJob?.cancel()
             bookmarkVisible = !bookmarkVisible
@@ -474,12 +469,12 @@ class OverlayView(val context: Context) :
     }
 
     override fun applyNewTheme() {
-        updateTheme()
+        if (::adapter.isInitialized) updateTheme()
     }
 
     override fun applyNewTransparency(value: Float) {
         themeHolder.prefs.overlayTransparency.setValue(value)
-        applyPanelBackground(value)
+        if (::palette.isInitialized) applyBackgrounds(value)
     }
 
     override fun applyCompactCard(value: Boolean) {
@@ -537,9 +532,20 @@ class OverlayView(val context: Context) :
                                 .findViewById<TextView>(R.id.weather_desc_text)
                                 ?.setText(WeatherCode.getDescriptionRes(weather.weatherCode))
                             weatherView.findViewById<TextView>(R.id.weather_humidity_text)?.text =
-                                "${weather.humidity}%"
+                                weather.humidityLabel()
                             weatherView.findViewById<TextView>(R.id.weather_wind_text)?.text =
-                                "${weather.windSpeed.roundToInt()} km/h"
+                                weather.windLabel()
+                            val extra = listOfNotNull(
+                                weather.rainChance?.let { context.getString(R.string.weather_chance_pill, it) },
+                                weather.hourly.take(3).takeIf { it.isNotEmpty() }?.joinToString("  ·  ") {
+                                    "${it.time} ${it.temperature.roundToInt()}°"
+                                },
+                                weather.source.takeIf { it.isNotBlank() },
+                            ).joinToString("  ·  ")
+                            weatherView.findViewById<TextView>(R.id.weather_extra_text)?.apply {
+                                text = extra
+                                visibility = if (extra.isBlank()) View.GONE else View.VISIBLE
+                            }
                             weatherView.findViewById<View>(R.id.weather_progress)?.visibility =
                                 View.GONE
 
@@ -568,6 +574,7 @@ class OverlayView(val context: Context) :
                         }
 
                         is WeatherState.LocationPermissionRequired -> {
+                            weatherView.findViewById<View>(R.id.weather_extra_text)?.visibility = View.GONE
                             weatherView.visibility = View.VISIBLE
                             weatherView
                                 .findViewById<TextView>(R.id.weather_city_text)

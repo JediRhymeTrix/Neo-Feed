@@ -39,7 +39,8 @@ class WeatherRepository(
     private val prefs: FeedPreferences,
     private val locationHelper: LocationHelper,
     private val openMeteoProvider: OpenMeteoProvider,
-    private val owmWeatherProvider: OWMWeatherProvider
+    private val owmWeatherProvider: OWMWeatherProvider,
+    private val nwsWeatherProvider: NwsWeatherProvider
 ) {
     private val scope = CoroutineScope(Dispatchers.IO)
     private val _weatherState = MutableStateFlow<WeatherState>(WeatherState.Idle)
@@ -50,15 +51,15 @@ class WeatherRepository(
     private val cacheDurationMillis = 60 * 60 * 1000L // 1 hour
 
     private val sharedPrefs =
-        prefs.context.getSharedPreferences("weather_cache", Context.MODE_PRIVATE)
+        prefs.context.getSharedPreferences("weather_cache_v2", Context.MODE_PRIVATE)
     private val jsonSerializer = Json { ignoreUnknownKeys = true }
 
     fun getActiveProvider(): WeatherProvider {
         val selected = prefs.weatherProvider.getValue2()
-        return if (selected == OWMWeatherProvider::class.java.name) {
-            owmWeatherProvider
-        } else {
-            openMeteoProvider
+        return when (selected) {
+            OPEN_WEATHER_ID, LEGACY_OPEN_WEATHER_ID -> owmWeatherProvider
+            NWS_ID -> nwsWeatherProvider
+            else -> openMeteoProvider
         }
     }
 
@@ -105,7 +106,10 @@ class WeatherRepository(
 
         try {
             val cachedCity = sharedPrefs.getString("cached_city", null)
-            if (cachedCity != currentCity) {
+            if (cachedCity != currentCity ||
+                sharedPrefs.getString("provider", null) != prefs.weatherProvider.getValue2() ||
+                sharedPrefs.getString("unit", null) != prefs.weatherUnit.getValue()
+            ) {
                 return
             }
 
@@ -127,6 +131,8 @@ class WeatherRepository(
                 .putLong("last_fetch_time", fetchTime)
                 .putString("cached_weather", json)
                 .putString("cached_city", cityKey)
+                .putString("provider", prefs.weatherProvider.getValue2())
+                .putString("unit", prefs.weatherUnit.getValue())
                 .apply()
         } catch (e: Exception) {
             Log.e("WeatherRepository", "Failed to save cached weather", e)
@@ -157,7 +163,7 @@ class WeatherRepository(
         }
 
         val now = System.currentTimeMillis()
-        if (_weatherState.value is WeatherState.Loading) {
+        if (!force && _weatherState.value is WeatherState.Loading) {
             return
         }
 
@@ -182,6 +188,9 @@ class WeatherRepository(
                     }
                 }
 
+                val requestProvider = prefs.weatherProvider.getValue2()
+                val requestUnit = prefs.weatherUnit.getValue()
+                val requestKey = prefs.owmWeatherApiKey.getValue()
                 lastFetchAttemptTime = currentNow
 
                 if (force || _weatherState.value !is WeatherState.Success) {
@@ -239,12 +248,22 @@ class WeatherRepository(
                         cityName = resolvedCityName
                     )
 
+                    if (!prefs.weatherProvider.getValue() ||
+                        requestProvider != prefs.weatherProvider.getValue2() ||
+                        requestUnit != prefs.weatherUnit.getValue() ||
+                        requestKey != prefs.owmWeatherApiKey.getValue() ||
+                        customCity != prefs.weatherCity.getValue().trim()
+                    ) return@withLock
                     lastFetchTime = System.currentTimeMillis()
                     _weatherState.value = WeatherState.Success(weatherData)
                     saveCachedWeather(weatherData, lastFetchTime, customCity)
                 } catch (e: Exception) {
-                    Log.e("WeatherRepository", "Failed to fetch weather", e)
-                    _weatherState.value = WeatherState.Error(e.localizedMessage ?: "Unknown error")
+                    // Exception messages from network libraries can contain a request URL.
+                    Log.w("WeatherRepository", "Weather request failed: ${e.javaClass.simpleName}")
+                    _weatherState.value = WeatherState.Error(
+                        if (e is IllegalStateException) e.message ?: prefs.context.getString(R.string.weather_error)
+                        else prefs.context.getString(R.string.weather_error)
+                    )
                 }
             }
         }

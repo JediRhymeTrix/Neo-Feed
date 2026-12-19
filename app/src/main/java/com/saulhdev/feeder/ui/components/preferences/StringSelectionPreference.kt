@@ -54,7 +54,7 @@ fun StringTextPreference(
         modifier = modifier,
         titleId = pref.titleId,
         summaryId = pref.summaryId,
-        summary = pref.getValue(),
+        summary = if (pref.secret && pref.getValue().isNotBlank()) "••••••••" else pref.getValue(),
         index = index,
         groupSize = groupSize,
         isEnabled = isEnabled,

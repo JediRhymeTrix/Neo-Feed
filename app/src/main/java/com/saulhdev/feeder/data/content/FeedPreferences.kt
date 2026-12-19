@@ -30,7 +30,7 @@ import androidx.datastore.preferences.preferencesDataStoreFile
 import com.saulhdev.feeder.R
 import com.saulhdev.feeder.data.entity.NeoTheme
 import com.saulhdev.feeder.data.entity.SORT_CHRONOLOGICAL
-import com.saulhdev.feeder.data.weather.OWMWeatherProvider
+import com.saulhdev.feeder.data.weather.OPEN_METEO_ID
 import com.saulhdev.feeder.ui.icons.Phosphor
 import com.saulhdev.feeder.ui.icons.phosphor.Asterisk
 import com.saulhdev.feeder.ui.icons.phosphor.BookBookmark
@@ -69,6 +69,15 @@ class FeedPreferences private constructor(val context: Context) : KoinComponent 
         key = APP_THEME,
         dataStore = dataStore,
         defaultValue = NeoTheme.DynamicSystem,
+    )
+
+    val followLauncherNightMode = BooleanPref(
+        titleId = R.string.pref_follow_launcher_night,
+        summaryId = R.string.pref_follow_launcher_night_summary,
+        icon = Phosphor.Swatches,
+        key = FOLLOW_LAUNCHER_NIGHT,
+        dataStore = dataStore,
+        defaultValue = false,
     )
 
     val overlayTransparency = FloatPref(
@@ -162,7 +171,7 @@ class FeedPreferences private constructor(val context: Context) : KoinComponent 
         titleId = R.string.pref_show_weather,
         summaryId = R.string.pref_show_weather_summary,
         defaultValue1 = true,
-        defaultValue2 = OWMWeatherProvider::class.java.name,
+        defaultValue2 = OPEN_METEO_ID,
         entries = Utilities.weatherProviders(context)
     )
 
@@ -172,6 +181,7 @@ class FeedPreferences private constructor(val context: Context) : KoinComponent 
         icon = Phosphor.Nut,
         titleId = R.string.weather_api_key,
         defaultValue = "",
+        secret = true,
     )
     val weatherUnit = StringSelectionPref(
         titleId = R.string.pref_weather_unit,
@@ -274,6 +284,7 @@ class FeedPreferences private constructor(val context: Context) : KoinComponent 
         }
 
         val APP_THEME = stringPreferencesKey("pref_app_theme")
+        val FOLLOW_LAUNCHER_NIGHT = booleanPreferencesKey("pref_follow_launcher_night")
         val OVERLAY_OPACITY = floatPreferencesKey("pref_overlay_opacity")
         val OPEN_IN_BROWSER = booleanPreferencesKey("pref_open_browser")
         val REMOVE_DUPLICATES = booleanPreferencesKey("pref_remove_duplicates")

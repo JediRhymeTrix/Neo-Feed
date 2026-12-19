@@ -21,7 +21,13 @@ package com.saulhdev.feeder.ui.weather
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -49,6 +55,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -63,6 +71,9 @@ import com.saulhdev.feeder.ui.components.RoundButton
 import com.saulhdev.feeder.ui.icons.Phosphor
 import com.saulhdev.feeder.ui.icons.phosphor.X
 import org.koin.compose.koinInject
+import com.saulhdev.feeder.data.weather.windLabel
+import com.saulhdev.feeder.data.weather.humidityLabel
+import com.saulhdev.feeder.data.weather.apparentLabel
 import kotlin.math.roundToInt
 
 @Composable
@@ -115,6 +126,7 @@ fun WeatherWidget(
 
         is WeatherState.Error -> {
             WeatherErrorCard(
+                message = state.message,
                 modifier = modifier,
                 onClick = { weatherRepo.refreshWeather(force = true) },
             )
@@ -140,125 +152,83 @@ fun WeatherWidget(
         }
 
         is WeatherState.Idle -> {
-            // Trigger initial load if needed
-            weatherRepo.refreshWeather(false)
+            LaunchedEffect(Unit) { weatherRepo.refreshWeather(false) }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WeatherSuccessCard(
     weather: WeatherData,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
+    val tint = if (weather.isDay) colors.primaryContainer else colors.tertiaryContainer
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(28.dp),
         onClick = onClick,
-        colors =
-            CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-            ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerHigh),
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_weather_location),
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = weather.cityName,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-                Text(
-                    text =
-                        stringResource(
-                            id = R.string.weather_max_min,
-                            "${weather.maxTemp.roundToInt()}${weather.unit}",
-                            "${weather.minTemp.roundToInt()}${weather.unit}",
-                        ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        Column(
+            Modifier.fillMaxWidth()
+                .background(Brush.linearGradient(listOf(tint.copy(alpha = .38f), colors.surfaceContainerHigh)))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(weather.cityName, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${weather.maxTemp.roundToInt()}° / ${weather.minTemp.roundToInt()}°",
+                    style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
             }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    painter =
-                        painterResource(
-                            id = WeatherCode.getIconRes(weather.weatherCode, weather.isDay)
-                        ),
-                    contentDescription = null,
-                    modifier = Modifier.size(44.dp),
-                    tint = Color.Unspecified,
-                )
-
-                Spacer(modifier = Modifier.width(12.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "${weather.temperature.roundToInt()}${weather.unit}",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text =
-                            stringResource(id = WeatherCode.getDescriptionRes(weather.weatherCode)),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(painterResource(WeatherCode.getIconRes(weather.weatherCode, weather.isDay)), null,
+                    Modifier.size(48.dp), tint = Color.Unspecified)
+                Column(Modifier.weight(1f)) {
+                    Text("${weather.temperature.roundToInt()}${weather.unit}", style = MaterialTheme.typography.displaySmall)
+                    Text(stringResource(WeatherCode.getDescriptionRes(weather.weatherCode)),
+                        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                 }
-
-                Column(horizontalAlignment = Alignment.End) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_weather_humidity),
-                            contentDescription = null,
-                            modifier = Modifier.size(13.dp),
-                            tint = Color.Unspecified,
-                        )
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text(
-                            text = "${weather.humidity}%",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_weather_wind),
-                            contentDescription = null,
-                            modifier = Modifier.size(13.dp),
-                            tint = Color.Unspecified,
-                        )
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text(
-                            text = "${weather.windSpeed.roundToInt()} km/h",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (weather.apparentAvailable) WeatherPill(stringResource(R.string.weather_feels_like, weather.apparentLabel()))
+                WeatherPill(weather.windLabel())
+                WeatherPill(stringResource(R.string.weather_humidity_pill, weather.humidityLabel()))
+                weather.rainChance?.let { WeatherPill(stringResource(R.string.weather_chance_pill, it)) }
+            }
+            if (weather.hourly.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    weather.hourly.take(6).forEach { point ->
+                        Column(
+                            Modifier.background(colors.surfaceContainer, RoundedCornerShape(16.dp)).padding(8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text(point.time, style = MaterialTheme.typography.labelSmall)
+                            Icon(painterResource(WeatherCode.getIconRes(point.weatherCode, point.isDay)), null,
+                                Modifier.size(18.dp), tint = Color.Unspecified)
+                            Text("${point.temperature.roundToInt()}°", style = MaterialTheme.typography.labelMedium)
+                        }
                     }
                 }
             }
+            if (weather.source.isNotEmpty()) Text(weather.source,
+                style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
         }
+    }
+}
+
+@Composable
+private fun WeatherPill(label: String) {
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.background(colors.surfaceContainerHighest, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
     }
 }
 
@@ -293,6 +263,7 @@ private fun WeatherLoadingCard(modifier: Modifier = Modifier) {
 
 @Composable
 private fun WeatherErrorCard(
+    message: String,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
@@ -311,7 +282,8 @@ private fun WeatherErrorCard(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = stringResource(id = R.string.weather_error),
+                text = message,
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.error,
             )

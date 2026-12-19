@@ -20,6 +20,11 @@ package com.saulhdev.feeder.data.weather
 
 import kotlinx.serialization.Serializable
 
+internal const val OPEN_METEO_ID = "open_meteo"
+internal const val OPEN_WEATHER_ID = "open_weather"
+internal const val NWS_ID = "nws"
+internal const val LEGACY_OPEN_WEATHER_ID = "com.saulhdev.feeder.data.weather.OWMWeatherProvider"
+
 @Serializable
 data class WeatherData(
     val cityName: String,
@@ -27,6 +32,7 @@ data class WeatherData(
     val apparentTemperature: Double,
     val weatherCode: Int,
     val humidity: Int,
+    /** Canonical wind speed in kilometers per hour. */
     val windSpeed: Double,
     val precipitation: Double,
     val isDay: Boolean,
@@ -34,7 +40,10 @@ data class WeatherData(
     val minTemp: Double,
     val unit: String = "°C",
     val hourly: List<HourlyWeather> = emptyList(),
-    val lastUpdatedMillis: Long = System.currentTimeMillis()
+    val lastUpdatedMillis: Long = System.currentTimeMillis(),
+    val source: String = "",
+    val rainChance: Int? = null,
+    val apparentAvailable: Boolean = true
 )
 
 @Serializable
@@ -44,6 +53,24 @@ data class HourlyWeather(
     val weatherCode: Int,
     val isDay: Boolean = true
 )
+
+private const val KM_PER_MILE = 1.609344
+internal fun milesToKm(value: Double) = value * KM_PER_MILE
+internal fun formatWind(kmh: Double, imperial: Boolean): String {
+    if (!kmh.isFinite() || kmh < 0) return "—"
+    val speed = if (imperial) kmh / KM_PER_MILE else kmh
+    return "${kotlin.math.round(speed).toInt()} ${if (imperial) "mph" else "km/h"}"
+}
+fun WeatherData.windLabel() = formatWind(windSpeed, unit == "°F")
+fun WeatherData.humidityLabel() = if (humidity in 0..100) "$humidity%" else "—"
+fun WeatherData.precipLabel() = when {
+    !precipitation.isFinite() || precipitation < 0 -> rainChance?.let { "$it%" } ?: "—"
+    unit == "°F" -> java.lang.String.format(java.util.Locale.getDefault(), "%.2f in", precipitation / 25.4)
+    else -> java.lang.String.format(java.util.Locale.getDefault(), "%.1f mm", precipitation)
+}
+fun WeatherData.apparentLabel() =
+    if (apparentAvailable) "${kotlin.math.round(apparentTemperature).toInt()}$unit" else "—"
+
 
 sealed interface WeatherState {
     data object Idle : WeatherState

@@ -35,6 +35,7 @@ import coil.request.ImageRequest
 import com.saulhdev.feeder.R
 import com.saulhdev.feeder.data.db.models.FeedItem
 import com.saulhdev.feeder.utils.RelativeTimeHelper
+import com.saulhdev.feeder.ui.theme.feedCardSurface
 import kotlinx.coroutines.launch
 
 @Composable
@@ -51,8 +52,7 @@ fun ArticleItem(
         mutableStateOf(article.article.isRead)
     }
     val backgroundColor by animateColorAsState(
-        targetValue = if (isRead) MaterialTheme.colorScheme.surfaceContainer
-        else MaterialTheme.colorScheme.surfaceContainerHighest,
+        targetValue = feedCardSurface(MaterialTheme.colorScheme, isRead),
         label = "backgroundColor"
     )
     val contentColor by animateColorAsState(

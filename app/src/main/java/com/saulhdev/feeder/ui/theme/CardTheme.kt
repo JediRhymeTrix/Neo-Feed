@@ -162,6 +162,7 @@ object CardTheme {
         TEXT_COLOR_SECONDARY,
         ACCENT_COLOR,
         OVERLAY_BG,
-        IS_LIGHT
+        IS_LIGHT,
+        UNREAD_CARD_BG,
     }
 }

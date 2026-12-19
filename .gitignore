@@ -20,3 +20,6 @@ release/
 neo/
 .env
 local.properties
+
+# Generated from CHANGELOG.md by the Android build.
+/app/src/main/assets/CHANGELOG.md

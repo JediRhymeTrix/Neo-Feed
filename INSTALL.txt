@@ -1,0 +1,40 @@
+Neo Feed 2.0.0-overlay-theme.1 (unofficial personal build)
+========================================================
+
+This release is built from Neo Feed tag 2.0.0, upstream commit
+f27df9fc8544fd57e666e3121be4824699807ffa. The source archive contains the
+modified files, all corresponding project code, and the upstream GPL license.
+
+The home-screen feed shares Neo Feed's Material color scheme for the
+panel, article cards, header, weather card text, and primary controls.
+The existing overlay opacity setting remains independent.
+
+Settings > Appearance > Follow launcher light/dark uses the mode reported
+by the launcher, falling back to the Android mode if the launcher sends
+none. It doesn't turn the standalone app light or dark. To match Android’s
+wallpaper/system palette on Android 12 and newer, select Dynamic System in
+Theme. Lawnchair does not send its private custom palette to feed overlays.
+To approximate a launcher-only palette, use the same custom seed in Neo
+Feed’s Theme and keep the overlay toggle on as desired.
+
+Installation:
+1. In stock Neo Feed, export feed subscriptions (OPML) and bookmarks if
+   available. Keep those files outside app storage. Note preferences,
+   any account connections and saved material the exports do not include.
+2. The package remains com.saulhdev.neofeed, but this is signed with a
+   new independent certificate. It cannot replace stock Neo Feed in place.
+   Uninstall stock only after checking your backups and if you're ready
+   to migrate. Uninstalling removes its local app data.
+3. Open the APK in Android's package installer, then import your backups.
+4. If your launcher no longer shows the overlay, select Neo Feed again
+   in the launcher's feed settings. No launcher code or settings were changed.
+5. For a visual check, set a custom color clearly different from the
+   wallpaper palette, open the launcher feed, and compare the cards and
+   controls. Also check explicit light/dark, opacity, and the Fold cover
+   and inner screens. The launcher overlay has not been tested on a phone.
+
+Build the provided source with JDK 21 and Android SDK platforms 37.0 and
+37.1. Use `./gradlew :app:assembleRelease` to produce the unsigned APK.
+Use a key you control for any independently rebuilt and signed package.
+Run the included JVM tests using:
+  ./gradlew -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false :app:testReleaseUnitTest

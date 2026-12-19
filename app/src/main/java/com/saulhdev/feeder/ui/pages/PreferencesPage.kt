@@ -53,7 +53,8 @@ import com.saulhdev.feeder.data.content.FeedPreferences
 import com.saulhdev.feeder.data.content.StringPref
 import com.saulhdev.feeder.data.content.StringSelectionPref
 import com.saulhdev.feeder.data.content.StringTextPref
-import com.saulhdev.feeder.data.weather.OWMWeatherProvider
+import com.saulhdev.feeder.data.weather.OPEN_WEATHER_ID
+import com.saulhdev.feeder.data.weather.LEGACY_OPEN_WEATHER_ID
 import com.saulhdev.feeder.data.weather.WeatherRepository
 import com.saulhdev.feeder.ui.components.ViewWithActionBar
 import com.saulhdev.feeder.ui.components.dialog.BaseDialog
@@ -99,7 +100,7 @@ fun PreferencesPage(
             prefs.removeDuplicates,
         )
     val filterPrefs = listOf(prefs.blockedWords)
-    val themePrefs = listOf(prefs.appTheme)
+    val themePrefs = listOf(prefs.appTheme, prefs.followLauncherNightMode)
     val isWeatherEnabled by prefs.weatherProvider.getState()
     val selectedWeatherProvider by prefs.weatherProvider.getState2()
 
@@ -107,7 +108,7 @@ fun PreferencesPage(
         listOfNotNull(
             prefs.weatherProvider,
             if (
-                isWeatherEnabled && selectedWeatherProvider == OWMWeatherProvider::class.java.name
+                isWeatherEnabled && selectedWeatherProvider in setOf(OPEN_WEATHER_ID, LEGACY_OPEN_WEATHER_ID)
             ) {
                 prefs.owmWeatherApiKey
             } else null,

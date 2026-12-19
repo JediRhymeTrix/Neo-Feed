@@ -19,6 +19,9 @@
 package com.saulhdev.feeder.data.weather
 
 import com.saulhdev.feeder.utils.Utilities
+import kotlinx.coroutines.CancellationException
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import java.util.SimpleTimeZone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Request
@@ -33,17 +36,24 @@ class OWMWeatherProvider : WeatherProvider() {
         longitude: Double,
         cityName: String
     ): WeatherData = withContext(Dispatchers.IO) {
-        val apiKey = Utilities.getOWMApiKey(prefs)
+        val apiKey = Utilities.getOWMApiKey(prefs).trim()
+        check(apiKey.isNotEmpty()) { "Add your OpenWeather API key in Weather settings." }
         val isFahrenheit = prefs.weatherUnit.getValue() == "fahrenheit"
         val units = if (isFahrenheit) "imperial" else "metric"
         val unitSymbol = if (isFahrenheit) "°F" else "°C"
         val lang = Locale.getDefault().language
 
-        val weatherUrl = "https://api.openweathermap.org/data/2.5/weather?" +
-                "lat=$latitude&lon=$longitude&units=$units&lang=$lang&appid=$apiKey"
+        fun weatherUrl(endpoint: String) =
+            "https://api.openweathermap.org/data/2.5/$endpoint".toHttpUrl().newBuilder()
+                .addQueryParameter("lat", latitude.toString())
+                .addQueryParameter("lon", longitude.toString())
+                .addQueryParameter("units", units)
+                .addQueryParameter("lang", lang)
+                .addQueryParameter("appid", apiKey)
+                .build()
 
         val request = Request.Builder()
-            .url(weatherUrl)
+            .url(weatherUrl("weather"))
             .build()
 
         client.newCall(request).execute().use { response ->
@@ -65,7 +75,7 @@ class OWMWeatherProvider : WeatherProvider() {
 
             val wind = json.optJSONObject("wind")
             val windSpeedRaw = wind?.optDouble("speed", 0.0) ?: 0.0
-            val windSpeed = if (isFahrenheit) windSpeedRaw else windSpeedRaw * 3.6
+            val windSpeed = if (isFahrenheit) milesToKm(windSpeedRaw) else windSpeedRaw * 3.6
 
             val rain = json.optJSONObject("rain")
             val precipitation = rain?.optDouble("1h", rain.optDouble("3h", 0.0)) ?: 0.0
@@ -80,14 +90,16 @@ class OWMWeatherProvider : WeatherProvider() {
 
             val hourlyList = mutableListOf<HourlyWeather>()
             try {
-                val forecastUrl = "https://api.openweathermap.org/data/2.5/forecast?" +
-                        "lat=$latitude&lon=$longitude&units=$units&lang=$lang&appid=$apiKey"
-                val forecastReq = Request.Builder().url(forecastUrl).build()
+                val forecastReq = Request.Builder().url(weatherUrl("forecast")).build()
                 client.newCall(forecastReq).execute().use { fResponse ->
                     if (fResponse.isSuccessful) {
                         val fJson = JSONObject(fResponse.body.string())
                         val list = fJson.optJSONArray("list")
-                        val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
+                        val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault()).apply {
+                            val offset = fJson.optJSONObject("city")?.optInt("timezone", json.optInt("timezone"))
+                                ?: json.optInt("timezone")
+                            timeZone = SimpleTimeZone(offset * 1000, "Forecast")
+                        }
                         val nowSec = System.currentTimeMillis() / 1000 - 3600
 
                         if (list != null) {
@@ -118,6 +130,8 @@ class OWMWeatherProvider : WeatherProvider() {
                         }
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
             }
 
@@ -136,6 +150,7 @@ class OWMWeatherProvider : WeatherProvider() {
                 minTemp = minTemp,
                 unit = unitSymbol,
                 hourly = hourlyList,
+                source = "OpenWeather",
                 lastUpdatedMillis = System.currentTimeMillis()
             )
         }

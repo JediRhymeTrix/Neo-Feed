@@ -46,6 +46,10 @@ import com.saulhdev.feeder.R
 import com.saulhdev.feeder.data.weather.HourlyWeather
 import com.saulhdev.feeder.data.weather.WeatherCode
 import com.saulhdev.feeder.data.weather.WeatherData
+import com.saulhdev.feeder.data.weather.windLabel
+import com.saulhdev.feeder.data.weather.humidityLabel
+import com.saulhdev.feeder.data.weather.precipLabel
+import com.saulhdev.feeder.data.weather.apparentLabel
 import kotlin.math.roundToInt
 
 @Composable
@@ -109,7 +113,7 @@ fun WeatherDetailsDialog(
                         Text(
                             text = stringResource(
                                 id = R.string.weather_feels_like,
-                                "${weather.apparentTemperature.roundToInt()}${weather.unit}"
+                                weather.apparentLabel()
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -125,15 +129,15 @@ fun WeatherDetailsDialog(
                 ) {
                     WeatherMetricItem(
                         iconRes = R.drawable.ic_weather_humidity,
-                        value = "${weather.humidity}%"
+                        value = weather.humidityLabel()
                     )
                     WeatherMetricItem(
                         iconRes = R.drawable.ic_weather_wind,
-                        value = "${weather.windSpeed.roundToInt()} km/h"
+                        value = weather.windLabel()
                     )
                     WeatherMetricItem(
                         iconRes = R.drawable.weather_10,
-                        value = "${weather.precipitation} mm"
+                        value = weather.precipLabel()
                     )
                     WeatherMetricItem(
                         iconRes = R.drawable.ic_weather_thermometer,

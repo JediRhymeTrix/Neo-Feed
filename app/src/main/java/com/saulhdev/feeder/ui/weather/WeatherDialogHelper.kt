@@ -33,6 +33,10 @@ import com.saulhdev.feeder.R
 import com.saulhdev.feeder.data.weather.WeatherCode
 import com.saulhdev.feeder.data.weather.WeatherData
 import com.saulhdev.feeder.manager.service.OverlayView
+import com.saulhdev.feeder.data.weather.windLabel
+import com.saulhdev.feeder.data.weather.humidityLabel
+import com.saulhdev.feeder.data.weather.precipLabel
+import com.saulhdev.feeder.data.weather.apparentLabel
 import kotlin.math.roundToInt
 
 object WeatherDialogHelper {
@@ -52,14 +56,14 @@ object WeatherDialogHelper {
         view.findViewById<TextView>(R.id.dialog_weather_feels_like).text =
             themedContext.getString(
                 R.string.weather_feels_like,
-                "${weather.apparentTemperature.roundToInt()}${weather.unit}"
+                weather.apparentLabel()
             )
 
-        view.findViewById<TextView>(R.id.dialog_weather_humidity).text = "${weather.humidity}%"
+        view.findViewById<TextView>(R.id.dialog_weather_humidity).text = weather.humidityLabel()
         view.findViewById<TextView>(R.id.dialog_weather_wind).text =
-            "${weather.windSpeed.roundToInt()} km/h"
+            weather.windLabel()
         view.findViewById<TextView>(R.id.dialog_weather_precip).text =
-            "${weather.precipitation} mm"
+            weather.precipLabel()
         view.findViewById<TextView>(R.id.dialog_weather_range).text =
             "${weather.maxTemp.roundToInt()}° / ${weather.minTemp.roundToInt()}°"
 

@@ -16,7 +16,6 @@ import com.saulhdev.feeder.ui.navigation.Routes
 import com.saulhdev.feeder.ui.theme.CardTheme
 import com.saulhdev.feeder.utils.ApplicationCoroutineScope
 import com.saulhdev.feeder.utils.RelativeTimeHelper
-import com.saulhdev.feeder.utils.extensions.isDark
 import com.saulhdev.feeder.utils.extensions.launchView
 import com.saulhdev.feeder.utils.extensions.safeShareIntent
 import com.saulhdev.feeder.utils.extensions.safeStartActivity
@@ -117,19 +116,19 @@ object StoryCardBinder : FeedBinder {
         }
 
         theme ?: return
-        binding.cardStory.setCardBackgroundColor(ColorStateList.valueOf(theme.get(CardTheme.Colors.CARD_BG.ordinal)))
-        val themeCard = if (theme.get(CardTheme.Colors.CARD_BG.ordinal).isDark())
-            CardTheme.defaultDarkThemeColors
-        else
-            CardTheme.defaultLightThemeColors
-        binding.storyTitle.setTextColor(themeCard.get(CardTheme.Colors.TEXT_COLOR_PRIMARY.ordinal))
-        binding.storySource.setTextColor(themeCard.get(CardTheme.Colors.TEXT_COLOR_SECONDARY.ordinal))
-        binding.storyDate.setTextColor(themeCard.get(CardTheme.Colors.TEXT_COLOR_SECONDARY.ordinal))
-        binding.storySummary.setTextColor(themeCard.get(CardTheme.Colors.TEXT_COLOR_SECONDARY.ordinal))
+        val read = item.article.isRead
+        val card = theme.get(CardTheme.Colors.CARD_BG.ordinal)
+        val fill = if (read) card else theme.get(CardTheme.Colors.UNREAD_CARD_BG.ordinal, card)
+        binding.cardStory.setCardBackgroundColor(ColorStateList.valueOf(fill))
+        val titleColor = if (read) CardTheme.Colors.TEXT_COLOR_SECONDARY else CardTheme.Colors.TEXT_COLOR_PRIMARY
+        binding.storyTitle.setTextColor(theme.get(titleColor.ordinal))
+        binding.storySource.setTextColor(theme.get(CardTheme.Colors.TEXT_COLOR_SECONDARY.ordinal))
+        binding.storyDate.setTextColor(theme.get(CardTheme.Colors.TEXT_COLOR_SECONDARY.ordinal))
+        binding.storySummary.setTextColor(theme.get(CardTheme.Colors.TEXT_COLOR_SECONDARY.ordinal))
         binding.shareButton.iconTint =
-            ColorStateList.valueOf(themeCard.get(CardTheme.Colors.TEXT_COLOR_PRIMARY.ordinal))
+            ColorStateList.valueOf(theme.get(CardTheme.Colors.TEXT_COLOR_PRIMARY.ordinal))
         binding.saveButton.iconTint =
-            ColorStateList.valueOf(themeCard.get(CardTheme.Colors.TEXT_COLOR_PRIMARY.ordinal))
+            ColorStateList.valueOf(theme.get(CardTheme.Colors.TEXT_COLOR_PRIMARY.ordinal))
     }
 
     private fun updateSaveIcon(button: MaterialButton, bookmarked: Boolean) {

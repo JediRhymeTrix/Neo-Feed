@@ -17,6 +17,7 @@ import com.saulhdev.feeder.data.repository.SourcesRepository
 import com.saulhdev.feeder.data.source.NewsSourceRegistry
 import com.saulhdev.feeder.data.weather.OWMWeatherProvider
 import com.saulhdev.feeder.data.weather.OpenMeteoProvider
+import com.saulhdev.feeder.data.weather.NwsWeatherProvider
 import com.saulhdev.feeder.data.weather.WeatherRepository
 import com.saulhdev.feeder.manager.localrss.SyncRestClient
 import com.saulhdev.feeder.manager.mastodon.MastodonApi
@@ -98,6 +99,7 @@ class NeoApp : MultiDexApplication(), KoinStartup {
         singleOf(::MinifluxClient)
         singleOf(::NewsSourceRegistry)
         single { OpenMeteoProvider() }
+        single { NwsWeatherProvider() }
         single { OWMWeatherProvider() }
         single { LocationHelper(this@NeoApp) }
         singleOf(::WeatherRepository)
@@ -129,9 +131,10 @@ class NeoApp : MultiDexApplication(), KoinStartup {
                 .readTimeout(20, TimeUnit.SECONDS)
                 .connectionPool(ConnectionPool(5, 5, TimeUnit.MINUTES))
                 .addInterceptor { chain ->
-                    val request = chain.request().newBuilder()
-                        .header("User-Agent", userAgent)
-                        .build()
+                    val original = chain.request()
+                    val request = if (original.header("User-Agent") == null) {
+                        original.newBuilder().header("User-Agent", userAgent).build()
+                    } else original
                     chain.proceed(request)
                 }
                 .build()

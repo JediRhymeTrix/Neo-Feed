@@ -9,8 +9,9 @@ import android.view.View
 import com.saulhdev.feeder.BuildConfig
 import com.saulhdev.feeder.R
 import com.saulhdev.feeder.data.content.FeedPreferences
-import com.saulhdev.feeder.data.weather.OWMWeatherProvider
-import com.saulhdev.feeder.data.weather.OpenMeteoProvider
+import com.saulhdev.feeder.data.weather.OPEN_METEO_ID
+import com.saulhdev.feeder.data.weather.OPEN_WEATHER_ID
+import com.saulhdev.feeder.data.weather.NWS_ID
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.system.exitProcess
@@ -96,8 +97,9 @@ class Utilities {
             return scale
         }
         fun weatherProviders(context: Context) = mapOf(
-            OWMWeatherProvider::class.java.name to context.resources.getString(R.string.weather_provider_owm),
-            OpenMeteoProvider::class.java.name to context.resources.getString(R.string.weather_provider_open_meteo),
+            OPEN_METEO_ID to context.resources.getString(R.string.weather_provider_open_meteo),
+            NWS_ID to context.getString(R.string.weather_provider_nws),
+            OPEN_WEATHER_ID to context.resources.getString(R.string.weather_provider_owm),
 
             )
 
@@ -112,11 +114,7 @@ class Utilities {
         }
 
         fun getOWMApiKey(prefs: FeedPreferences): String {
-            return if (BuildConfig.APPLICATION_ID.contains("dev")) {
-                BuildConfig.API_KEY
-            } else {
-                prefs.owmWeatherApiKey.getValue()
-            }
+            return prefs.owmWeatherApiKey.getValue().trim().ifEmpty { BuildConfig.API_KEY.trim() }
         }
 
         val userAgent = "Mozilla/5.0 (Linux; Android) Mobile Neo-Feed/${BuildConfig.VERSION_NAME})"

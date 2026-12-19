@@ -87,7 +87,8 @@ open class StringTextPref(
     key: Preferences.Key<String>,
     val defaultValue: String = "",
     val icon: ImageVector,
-    onChange: (String) -> Unit = {}
+    onChange: (String) -> Unit = {},
+    val secret: Boolean = false,
 ) : PrefDelegate<String>(titleId, summaryId, dataStore, key, defaultValue)
 
 class StringSelectionPref(

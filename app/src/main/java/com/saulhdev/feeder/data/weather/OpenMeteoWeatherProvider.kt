@@ -24,6 +24,7 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Locale
+import java.util.TimeZone
 
 class OpenMeteoProvider : WeatherProvider() {
 
@@ -39,8 +40,8 @@ class OpenMeteoProvider : WeatherProvider() {
                 "latitude=$latitude&longitude=$longitude" +
                 "&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m" +
                 "&daily=weather_code,temperature_2m_max,temperature_2m_min" +
-                "&hourly=temperature_2m,weather_code,is_day" +
-                "&timezone=auto$tempUnitParam"
+                "&hourly=temperature_2m,weather_code,is_day,precipitation_probability" +
+                "&forecast_days=2&wind_speed_unit=kmh&timezone=auto$tempUnitParam"
 
         val request = Request.Builder()
             .url(url)
@@ -72,6 +73,7 @@ class OpenMeteoProvider : WeatherProvider() {
                 if (minArr != null && minArr.length() > 0) minTemp = minArr.optDouble(0, temp)
             }
 
+            var rainChance: Int? = null
             val hourlyList = mutableListOf<HourlyWeather>()
             if (json.has("hourly")) {
                 val hourly = json.getJSONObject("hourly")
@@ -83,6 +85,10 @@ class OpenMeteoProvider : WeatherProvider() {
                 if (timeArr != null && hTempArr != null) {
                     val inputFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US)
                     val outputFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
+                    val forecastZone = TimeZone.getTimeZone(json.optString("timezone", "UTC"))
+                    inputFormat.timeZone = forecastZone
+                    outputFormat.timeZone = forecastZone
+                    val chance = hourly.optJSONArray("precipitation_probability")
                     val nowMillis = System.currentTimeMillis() - 3600_000
 
                     var added = 0
@@ -95,6 +101,9 @@ class OpenMeteoProvider : WeatherProvider() {
                             null
                         }
                         if (date != null && date.time >= nowMillis) {
+                            if (rainChance == null && chance != null && !chance.isNull(i)) {
+                                rainChance = chance.optInt(i, -1).takeIf { it in 0..100 }
+                            }
                             val formattedTime = outputFormat.format(date)
                             val hTemp = hTempArr.optDouble(i, 0.0)
                             val hCode = hCodeArr?.optInt(i, 0) ?: 0
@@ -126,6 +135,8 @@ class OpenMeteoProvider : WeatherProvider() {
                 minTemp = minTemp,
                 unit = unitSymbol,
                 hourly = hourlyList,
+                source = "Open-Meteo",
+                rainChance = rainChance,
                 lastUpdatedMillis = System.currentTimeMillis()
             )
         }
