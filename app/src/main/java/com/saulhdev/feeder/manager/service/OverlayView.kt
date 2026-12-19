@@ -892,11 +892,15 @@ class OverlayView internal constructor(
         val (widthDp, heightDp, fontScale) = lastWeatherBounds ?: Triple(
             configuration.screenWidthDp, configuration.screenHeightDp, configuration.fontScale,
         )
+        val weatherColumnWidth = widgetDeckPartWidth(widthDp, weather = true, wide = wideWidgetDeck)
         val weatherLayout = weatherCardLayout(options.complexity, options.height,
-            resolveWidgetDensity(options.densityMode,
-                widgetDeckPartWidth(widthDp, weather = true, wide = wideWidgetDeck), heightDp, fontScale))
+            resolveWidgetDensity(options.densityMode, weatherColumnWidth, heightDp, fontScale))
         weatherDeckDetail = weatherLayout.detail
-        overlayWeatherCard?.bind(options.enabled, options.permissionDismissed, options.state, palette, weatherLayout)
+        val weatherView = rootView.findViewById<View>(R.id.weather_card)
+        val margins = weatherView.layoutParams as? ViewGroup.MarginLayoutParams
+        val horizontalMargins = dp((margins?.marginStart ?: 0) + (margins?.marginEnd ?: 0)).roundToInt()
+        overlayWeatherCard?.bind(options.enabled, options.permissionDismissed, options.state, palette, weatherLayout,
+            (weatherColumnWidth - horizontalMargins).coerceAtLeast(1), fontScale)
         if (layoutChanged) drawMicroTiles(resync = false)
         scheduleDeckExtras()
     }
