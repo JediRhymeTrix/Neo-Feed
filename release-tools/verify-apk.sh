@@ -11,7 +11,10 @@ tools=${ANDROID_BUILD_TOOLS:-"${sdk:?Set ANDROID_HOME}/build-tools/37.0.0"}
 verified=$(LC_ALL=C "$tools/apksigner" verify --verbose --print-certs "$apk")
 grep -Fxq 'Verified using v2 scheme (APK Signature Scheme v2): true' <<< "$verified" ||
     die 'APK Signature Scheme v2 verification failed.'
-actual=$(awk '/^[[:space:]]*Signer #[0-9]+ certificate SHA-256 digest: / { print $NF }' <<< "$verified")
+grep -Fxq 'Number of signers: 1' <<< "$verified" || die 'Expected exactly one APK signer.'
+# Build Tools 37 labels the certificate by signing scheme; older releases
+# called it Signer #1. SourceStamp digests never match these scheme labels.
+actual=$(awk '/^[[:space:]]*(Signer #[0-9]+|V[0-9]+([.][0-9]+)* Signer( #[0-9]+)?):? certificate SHA-256 digest: / { print $NF }'     <<< "$verified" | sort -u)
 [[ $actual == "$expected" ]] || die 'APK signer mismatch or multiple signing certificates.'
 "$tools/zipalign" -c -P 16 4 "$apk"
 badging=$(LC_ALL=C "$tools/aapt2" dump badging "$apk")
