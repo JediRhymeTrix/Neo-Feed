@@ -36,7 +36,8 @@ jar_sha=2defad215d7ff52968a409cde528cdaef7918b115e276b8e3378ca7a178e4180
 archive_sha=01af179347cbcd9c208b7f8171f7b21f6dd1d2f85bcd15e88caa51d5d7b86060
 
 check "$backup" "$backup_sha" || die 'The backup does not match the verified Neo Feed signing backup.'
-read -r payload_sha < "$kit/payload.sha256"
+read -r payload_sha payload_file < "$kit/payload.sha256"
+[[ -z $payload_file || $payload_file == update.payload ]] || die 'Unexpected signing payload filename.'
 [[ $payload_sha =~ ^[a-f0-9]{64}$ ]] && check "$payload" "$payload_sha" || die 'The update payload failed integrity verification.'
 
 # Keep everything that can access the signing key in Termux's private app directory.
