@@ -19,7 +19,9 @@ class WideDeckExpansionTest {
     @Test fun absentColumnsAndHugeGapsStayBounded() {
         assertEquals(WideDeckExpansion(), decideWideDeckExpansion(true, 0, 320))
         assertEquals(WideDeckExpansion(), decideWideDeckExpansion(true, 250, 0))
-        assertEquals(WideDeckExpansion(weatherExtraDp = 420), decideWideDeckExpansion(true, 48, Int.MAX_VALUE))
-        assertEquals(WideDeckExpansion(trackersExtraDp = 168), decideWideDeckExpansion(true, Int.MAX_VALUE, 48))
+        assertEquals(WideDeckExpansion(), decideWideDeckExpansion(true, 48, Int.MAX_VALUE))
+        assertEquals(WideDeckExpansion(), decideWideDeckExpansion(true, Int.MAX_VALUE, 48))
+        assertEquals(WideDeckExpansion(weatherExtraDp = 420), decideWideDeckExpansion(true, 48, 1200))
+        assertEquals(WideDeckExpansion(trackersExtraDp = 168), decideWideDeckExpansion(true, 1200, 48))
     }
 }

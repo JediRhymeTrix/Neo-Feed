@@ -50,9 +50,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -101,18 +99,10 @@ fun WeatherWidget(
 
     when (val state = weatherState) {
         is WeatherState.Success -> {
-            val configuration = LocalConfiguration.current
             val density = LocalDensity.current
-            val heightPx = LocalWindowInfo.current.containerSize.height
-            val windowHeight = with(density) { heightPx.toDp() }
-            // LazyColumn measures items with unbounded height. Use the current window height
-            // and the width actually allocated to this card (including a narrow list pane).
             BoxWithConstraints(modifier.fillMaxWidth()) {
-                val widthDp = if (maxWidth.value.isFinite()) maxWidth.value.roundToInt()
-                    else configuration.screenWidthDp
-                val heightDp = if (windowHeight.value > 0f) windowHeight.value.roundToInt()
-                    else configuration.screenHeightDp
-                val layout = weatherBaseline(densityMode, widthDp, heightDp, density.fontScale, paired)
+                val widthDp = if (maxWidth.value.isFinite()) maxWidth.value.roundToInt() else 0
+                val layout = weatherBaseline(densityMode, widthDp, density.fontScale, paired = paired)
                 WeatherSuccessCard(
                     weather = state.weather,
                     layout = layout,
@@ -165,7 +155,7 @@ fun WeatherWidget(
     }
 }
 
-private class WeatherHost(context: android.content.Context, open: () -> Unit) : FrameLayout(context) {
+internal class WeatherHost(context: android.content.Context, open: () -> Unit) : FrameLayout(context) {
     val renderer = OverlayWeatherCard(this, { open() }, {}, {})
 }
 

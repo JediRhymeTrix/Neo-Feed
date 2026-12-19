@@ -15,7 +15,6 @@ import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -46,9 +45,6 @@ internal fun FeedWidgetDeck(
         !(weatherState == WeatherState.LocationPermissionRequired && permissionDismissed)
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
-    val appHeightPx = LocalWindowInfo.current.containerSize.height
-    val appHeightDp = with(density) { appHeightPx.toDp().value.roundToInt() }
-        .takeIf { it > 0 } ?: configuration.screenHeightDp
     val weatherMode by prefs.widgetWeatherDensity.getState()
     val stockMode by prefs.widgetStockDensity.getState()
     val activeStockProvider by prefs.stockDataProvider.getState()
@@ -100,7 +96,7 @@ internal fun FeedWidgetDeck(
                 trackers.height.toDp().value.roundToInt(),
             )
             val weatherData = (weatherState as? WeatherState.Success)?.weather
-            val weatherBudget = minOf(expansion.weatherExtraDp.dp.roundToPx(), trackers.height - weather.height) - gap
+            val weatherBudget = weatherBudgetPx(sideBySide, weather.height, trackers.height, density.density)
             val trackerBudget = minOf(expansion.trackersExtraDp.dp.roundToPx(), weather.height - trackers.height) - gap
 
             fun measureExtra(
@@ -114,7 +110,7 @@ internal fun FeedWidgetDeck(
 
             val weatherExtra = if (weatherData != null && weatherMode == "auto" && weatherBudget > 0) {
                 val detail = weatherBaseline(
-                    weatherMode, weatherWidth.toDp().value.roundToInt(), appHeightDp, density.fontScale, paired = true,
+                    weatherMode, weatherWidth.toDp().value.roundToInt(), density.fontScale, paired = true,
                 ).detail
                 measureExtra("weather-outlook", weatherWidth, weatherBudget) {
                     val palette = MaterialTheme.colorScheme

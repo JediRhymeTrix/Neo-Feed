@@ -22,12 +22,35 @@ class WeatherRowsTest {
         weatherRows(weather, WeatherDetail.NOW, width, cell, budget, ::height)
 
     @Test fun foldedAndUnfoldedRespectOverridesAndFontScale() {
-        assertEquals(WeatherDetail.FORECAST, weatherBaseline("auto", 360, 760, 1f, false).detail)
-        assertEquals(WeatherDetail.NOW, weatherBaseline("auto", 360, 760, 1f, true).detail)
-        assertEquals(WeatherDetail.NOW, weatherBaseline("compact", 740, 900, 1f, false).detail)
-        assertEquals(WeatherDetail.NOW, weatherBaseline("auto", 740, 900, 1.6f, false).detail)
-        assertEquals(WeatherDetail.NOW, weatherBaseline("auto", 740, 440, 1f, false).detail)
-        assertEquals(WeatherDetail.METRICS, weatherBaseline("auto", 300, 760, 1f, false).detail)
+        for (width in listOf(270, 335, 336, 360, 399, 420, 680, 900)) {
+            assertEquals(WeatherDetail.METRICS, weatherBaseline("auto", width, 1f).detail)
+            assertEquals(WeatherDetail.FORECAST, weatherBaseline("rich", width, 1f).detail)
+            assertEquals(WeatherDetail.NOW, weatherBaseline("compact", width, 1f).detail)
+        }
+        assertEquals(WeatherDetail.NOW, weatherBaseline("auto", 740, 1.6f).detail)
+        assertEquals(WeatherDetail.NOW, weatherBaseline("auto", 230, 1f).detail)
+        assertEquals(WeatherDetail.FORECAST, weatherBaseline("auto", 360, 1f, "forecast").detail)
+    }
+
+    @Test fun noViewportOrInfinityCanFundAnUpgrade() {
+        assertEquals(0, weatherBudgetPx(false, 180, 900, 1f))
+        assertEquals(0, weatherBudgetPx(true, 180, Int.MAX_VALUE, 1f))
+        assertEquals(0, weatherBudgetPx(true, 180, 237, 1f))
+        assertEquals(0, weatherBudgetPx(true, 0, 420, 1f))
+        assertEquals(0, weatherBudgetPx(true, 250, 210, 1f))
+        assertTrue(rows(360, Int.MAX_VALUE).isEmpty())
+        assertTrue(rows(Int.MAX_VALUE, 320).isEmpty())
+        assertTrue(rows(119, 320).isEmpty())
+    }
+
+    @Test fun realSpareSpaceCanEnrichTheSameNarrowCardWithoutChangingDeckHeight() {
+        for (density in listOf(1f, 1.375f, 2.75f)) {
+            val budget = weatherBudgetPx(true, 180, 490, density)
+            val content = rows(340, budget)
+            assertTrue(content.any { it is WeatherRow.Hours })
+            assertTrue(180 + Math.round(10 * density) + content.sumOf(::height) <= 490)
+        }
+        assertEquals(410, weatherBudgetPx(true, 160, 1200, 1f))
     }
 
     @Test fun narrowTallUsesMultipleRowsAndRespectsLargerFonts() {
@@ -60,7 +83,7 @@ class WeatherRowsTest {
         val base = 120
         for (neighbor in listOf(120, 160, 225, 360, 950)) {
             val passes = List(5) {
-                val budget = decideWideDeckExpansion(true, base, neighbor).weatherExtraDp
+                val budget = weatherBudgetPx(true, base, neighbor, 1f)
                 val chosen = rows(270, budget)
                 assertTrue(chosen.sumOf(::height) <= minOf(420, neighbor - base))
                 chosen

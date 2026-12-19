@@ -48,8 +48,9 @@ internal class WeatherOutlook(context: Context) : LinearLayout(context) {
         removeAllViews()
         orientation = VERTICAL
         visibility = GONE
+        if (width !in 1 until Int.MAX_VALUE || budget !in dp(48) until Int.MAX_VALUE) return
         val lane = width - 2 * dp(10)
-        if (lane <= 0 || budget < dp(48)) return
+        if (lane <= 0) return
         val locale = resources.configuration.locales[0]
         val dateFormat = DateTimeFormatter.ofPattern("EEE d MMM", locale)
         fun label(value: String, bold: Boolean = false) = TextView(context).apply {

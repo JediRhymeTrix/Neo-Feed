@@ -15,9 +15,11 @@ internal fun weatherRows(
     data: WeatherData, detail: WeatherDetail, widthPx: Int, cellPx: Int, budgetPx: Int,
     measure: (WeatherRow) -> Int,
 ): List<WeatherRow> {
-    if (widthPx <= 0 || cellPx <= 0 || budgetPx <= 0) return emptyList()
+    // Require room for two readable periods even if a single metric would fit.
+    if (widthPx !in 1 until Int.MAX_VALUE || cellPx <= 0 || widthPx / cellPx < 2 ||
+        budgetPx !in 1 until Int.MAX_VALUE) return emptyList()
     val columns = (widthPx / cellPx).coerceAtMost(8)
-    val hours = if (columns < 1) emptyList() else data.hourly.indices
+    val hours = data.hourly.indices
         .drop(if (detail == WeatherDetail.FORECAST) 6 else 0)
         .filter { data.hourly[it].run { time.isNotBlank() && temperature.isFinite() } }
         .take(16).chunked(columns).map { WeatherRow.Hours(it) }

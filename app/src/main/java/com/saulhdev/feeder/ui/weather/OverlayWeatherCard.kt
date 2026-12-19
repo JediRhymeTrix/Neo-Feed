@@ -144,10 +144,33 @@ internal class OverlayWeatherCard(
             val heroWidth = (partsWidth * WEATHER_HERO_FRACTION).roundToInt()
             split.addView(current(weather, layout, palette, heroWidth, fontScale),
                 LinearLayout.LayoutParams(0, WRAP_CONTENT, WEATHER_HERO_FRACTION))
-            split.addView(supportingWeather(weather, layout, palette, metrics, hours, partsWidth - heroWidth),
+            val supportWidth = partsWidth - heroWidth
+            val support = supportingWeather(weather, layout, palette, metrics, hours, supportWidth)
+            split.addView(support,
                 LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f - WEATHER_HERO_FRACTION).apply {
                     marginStart = dp(WEATHER_INTERNAL_GAP_DP)
                 })
+            if (layout.fitInlineHours && weather.hourly.size >= 2) {
+                // Measure the natural split first. Only use the space already occupied by
+                // the hero, and reject the whole strip if it wraps or would require scrolling.
+                val exact = MeasureSpec.makeMeasureSpec(dp(contentWidth), MeasureSpec.EXACTLY)
+                val natural = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+                split.measure(exact, natural)
+                val baseline = split.measuredHeight
+                val lane = support.measuredWidth
+                val count = (lane / (dp(58) * fontScale.coerceAtLeast(1f))).toInt().coerceAtMost(6)
+                val periods = weather.hourly.filter { it.time.isNotBlank() && it.temperature.isFinite() }.take(count)
+                if (periods.size >= 2 && baseline > support.measuredHeight) {
+                    val strip = hourly(periods, weather.unit, lane, layout, palette)
+                    if (strip is HorizontalScrollView) {
+                        forecastRail = null
+                    } else {
+                        support.addSpaced(strip, 6)
+                        split.measure(exact, natural)
+                        if (split.measuredHeight > baseline) support.removeView(strip)
+                    }
+                }
+            }
             host.addView(split, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         } else {
             host.addView(current(weather, layout, palette, contentWidth, fontScale),
@@ -274,7 +297,7 @@ internal class OverlayWeatherCard(
         val tiles = forecast.map { point ->
             vertical().apply {
                 gravity = Gravity.CENTER_HORIZONTAL
-                val pad = dp(if (layout.iconDp <= 36) 4 else 6)
+                val pad = dp(if (layout.fitInlineHours || layout.iconDp <= 36) 4 else 6)
                 setPadding(pad, pad, pad, pad)
                 background = rounded(palette.surfaceContainer.toArgb(), 13)
                 val temp = degrees(point.temperature, "°")
@@ -284,8 +307,19 @@ internal class OverlayWeatherCard(
                 )
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
                 addView(label(point.time, 12f, palette.onSurfaceVariant.toArgb()).hideFromAccessibility())
-                addView(icon(point.weatherCode, point.isDay), LinearLayout.LayoutParams(dp(24), dp(24)).apply { topMargin = dp(2) })
-                addView(label(temp, 12f, palette.onSurface.toArgb(), true).hideFromAccessibility())
+                val art = icon(point.weatherCode, point.isDay)
+                val reading = label(temp, 12f, palette.onSurface.toArgb(), true).hideFromAccessibility()
+                if (layout.fitInlineHours) {
+                    addView(horizontal().apply {
+                        addView(art, LinearLayout.LayoutParams(dp(18), dp(18)))
+                        addView(reading, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+                            marginStart = dp(3)
+                        })
+                    })
+                } else {
+                    addView(art, LinearLayout.LayoutParams(dp(24), dp(24)).apply { topMargin = dp(2) })
+                    addView(reading)
+                }
             }
         }
         val sizes = tiles.map(::naturalWidth)

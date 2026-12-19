@@ -49,6 +49,7 @@ internal class NativeDeckExtras(
         detail: WeatherDetail,
         trackers: List<MicroTile>,
         weatherWidth: Int,
+        weatherBudget: Int,
         trackersWidth: Int,
         palette: ColorScheme,
         fontScale: Float,
@@ -58,8 +59,8 @@ internal class NativeDeckExtras(
             ConfigurationCompat.getLocales(context.resources.configuration)[0] ?: Locale.getDefault(),
             ZoneId.systemDefault(), context.resources.displayMetrics.density,
         )
-        val nextWeather = if (weather != null && weatherWidth > 0 && expansion.weatherExtraDp > 0)
-            WeatherPlan(weather, detail, weatherWidth, minOf(deltaPx, dp(expansion.weatherExtraDp)), paint) else null
+        val nextWeather = if (weather != null && weatherWidth > 0 && weatherBudget > 0)
+            WeatherPlan(weather, detail, weatherWidth, weatherBudget, paint) else null
         val nextTrackers = if (trackers.isNotEmpty() && trackersWidth > 0 && expansion.trackersExtraDp > 0)
             TrackersPlan(trackers, trackersWidth, minOf(-deltaPx, dp(expansion.trackersExtraDp)), paint) else null
         if (weatherPlan != nextWeather) {
@@ -79,8 +80,17 @@ internal class NativeDeckExtras(
     private fun renderWeather(plan: WeatherPlan) {
         val (weather, detail, width, budget, paint) = plan
         val panel = WeatherOutlook(context)
-        panel.bind(weather, detail, paint.palette, width - 2 * dp(12), budget - dp(6), paint.fontScale, onWeather)
-        if (panel.visibility == View.VISIBLE) attachIfFits(weatherHost, panel, width, budget)
+        panel.bind(weather, detail, paint.palette, width, budget, paint.fontScale, onWeather)
+        if (panel.visibility != View.VISIBLE) return
+        panel.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+        if (panel.measuredHeight in 1..budget) {
+            weatherHost.addView(panel, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                marginStart = dp(12)
+                marginEnd = dp(12)
+                topMargin = dp(WIDGET_DECK_GAP_DP)
+            })
+        }
     }
 
     private fun renderTrackers(plan: TrackersPlan) {

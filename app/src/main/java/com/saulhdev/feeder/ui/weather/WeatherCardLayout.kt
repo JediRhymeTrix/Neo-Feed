@@ -1,7 +1,6 @@
 package com.saulhdev.feeder.ui.weather
 
 import com.saulhdev.feeder.ui.widgets.WidgetDensity
-import com.saulhdev.feeder.ui.widgets.resolveWidgetDensity
 
 internal enum class WeatherDetail { NOW, METRICS, FORECAST }
 
@@ -10,6 +9,7 @@ internal data class WeatherCardLayout(
     val paddingDp: Int,
     val spacingDp: Int,
     val iconDp: Int,
+    val fitInlineHours: Boolean = false,
 )
 
 internal fun weatherCardLayout(
@@ -40,20 +40,22 @@ internal fun weatherCardLayout(
     }
 }
 
-/** Keep the natural deck baseline independent of its neighbor. Standalone cards
- * can use the viewport when there is no second column to measure against. */
+/** A scrollable feed has no spare height by default. Both hosts measure this card
+ * first and fit supplemental rows only into a separately measured gap. */
 internal fun weatherBaseline(
-    mode: String, width: Int, height: Int, fontScale: Float, paired: Boolean,
-    complexity: String = "auto", size: String = "auto",
+    mode: String, width: Int, fontScale: Float,
+    complexity: String = "auto", size: String = "auto", paired: Boolean = false,
 ): WeatherCardLayout {
-    val tier = resolveWidgetDensity(mode, width, height, fontScale)
-    val base = weatherCardLayout(complexity, size, tier)
-    if (paired || mode != "auto" || complexity != "auto" || size != "auto" ||
-        height <= 500 || fontScale >= 1.3f) return base
-    val usable = width / fontScale.coerceAtLeast(1f)
-    return when {
-        usable >= 336 && height >= 670 -> base.copy(detail = WeatherDetail.FORECAST)
-        usable >= 270 -> base.copy(detail = WeatherDetail.METRICS)
-        else -> base
+    val density = when (mode) {
+        "compact" -> WidgetDensity.COMPACT
+        "balanced" -> WidgetDensity.BALANCED
+        "rich" -> WidgetDensity.RICH
+        else -> if (width < 270 * fontScale.coerceAtLeast(1f) || fontScale >= 1.3f)
+            WidgetDensity.COMPACT else WidgetDensity.BALANCED
     }
+    val base = weatherCardLayout(complexity, size, density)
+    // Paired decks use the measured supplement instead, so periods never repeat.
+    val inline = !paired && width in 1 until Int.MAX_VALUE && mode == "auto" && complexity == "auto" && size == "auto" &&
+        base.detail == WeatherDetail.METRICS
+    return base.copy(fitInlineHours = inline)
 }
