@@ -1,0 +1,12 @@
+<resources>
+    <string name="stock_configure">Configure market data</string>
+    <string name="stock_key_title">Twelve Data API key</string>
+    <string name="stock_key_description">Add your personal Twelve Data key for real daily prices and charts. Leave the field blank and save to clear it.</string>
+    <string name="stock_data_unavailable">Market data is unavailable for this symbol.</string>
+    <string name="stock_currency_price">%1$s %2$s</string>
+    <string name="stock_data_attribution">Twelve Data · Daily market data, not a live quote</string>
+    <string name="stock_range_5">5 sessions</string>
+    <string name="stock_range_30">30 sessions</string>
+    <string name="stock_chart_point">%1$s: %2$s %3$s</string>
+    <string name="stock_volume">Volume: %1$s</string>
+</resources>

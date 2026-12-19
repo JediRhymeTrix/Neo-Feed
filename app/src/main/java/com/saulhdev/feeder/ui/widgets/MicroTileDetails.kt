@@ -2,13 +2,24 @@ package com.saulhdev.feeder.ui.widgets
 
 import android.app.Dialog
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.view.View
 import android.view.WindowManager
-import androidx.appcompat.view.ContextThemeWrapper
+import androidx.compose.material3.ColorScheme
+import com.saulhdev.feeder.MainActivity
+import com.saulhdev.feeder.ui.navigation.Routes
+import com.saulhdev.feeder.ui.weather.showFeedDetailsDialog
+import com.saulhdev.feeder.utils.extensions.safeStartActivity
+import com.saulhdev.feeder.utils.extensions.launchView
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.google.android.libraries.gsa.d.a.DialogListeners
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.saulhdev.feeder.R
 import com.saulhdev.feeder.data.widgets.NflGame
 import com.saulhdev.feeder.data.widgets.StockQuote
@@ -23,69 +34,63 @@ internal sealed interface MicroTileDetails {
     data class Sports(val game: NflGame?, val noResults: Boolean) : MicroTileDetails
 }
 
-internal fun showMicroTileDetails(context: Context, tile: MicroTile, anchor: View? = null) {
-    val themed = ContextThemeWrapper(context, R.style.AppTheme)
+internal fun showMicroTileDetails(
+    context: Context, tile: MicroTile, palette: ColorScheme, frosted: Boolean, anchor: View? = null,
+) {
+    val details = tile.details
+    if (details is MicroTileDetails.Stock) {
+        showFeedDetailsDialog(context, { palette }, { frosted }, anchor) { close ->
+            StockDetailsContent(tile.title, details.quote, details.hasKey, onConfigure = {
+                close()
+                context.safeStartActivity(MainActivity.navigateIntent(context, Routes.SETTINGS))
+            }, onClose = close)
+        }
+        return
+    }
     val message = buildList {
         fun line(id: Int, value: String) = add(context.getString(id, value))
         val locale = Locale.getDefault()
         val dateTime = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
             .withLocale(locale).withZone(ZoneId.systemDefault())
-        when (val details = tile.details) {
-            is MicroTileDetails.Stock -> {
-                val quote = details.quote
-                if (quote == null) {
-                    add(context.getString(if (details.hasKey == true) R.string.micro_details_stock_unavailable
-                        else R.string.micro_details_stock_setup))
-                } else {
-                    val presentation = stockTilePresentation(quote, dateTime, locale)
-                    fun price(value: Double) = String.format(locale,
-                        if (value < 1.0) "%.4f" else "%,.2f", value)
-                    presentation.price?.let { line(R.string.micro_details_stock_price, it) }
-                    presentation.move?.let { line(R.string.micro_details_stock_change, it) }
-                    quote.previousClose?.let { line(R.string.micro_details_stock_prev_close, price(it)) }
-                    quote.open?.let { line(R.string.micro_details_stock_open, price(it)) }
-                    quote.high?.let { line(R.string.micro_details_stock_high, price(it)) }
-                    quote.low?.let { line(R.string.micro_details_stock_low, price(it)) }
-                    add("")
-                    presentation.asOf?.let { line(R.string.micro_stock_source_time, it) }
-                    add(context.getString(R.string.micro_details_stock_snapshot))
-                }
-            }
-            is MicroTileDetails.Sports -> {
-                val game = details.game
-                if (game == null) {
-                    add(context.getString(if (details.noResults) R.string.micro_details_nfl_unavailable
-                        else R.string.micro_details_nfl_schedule))
-                } else {
-                    val date = DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale)
-                    line(R.string.micro_details_nfl_date, date.format(game.date))
-                    if (game.kickoff == null) add(context.getString(R.string.micro_details_nfl_kickoff_tbd))
-                    else line(R.string.micro_details_nfl_kickoff, dateTime.format(game.kickoff))
-                    add("")
-                    if (game.scored) {
-                        add(context.getString(R.string.micro_details_nfl_posted))
-                        add(context.getString(R.string.micro_details_nfl_away, game.away, game.awayScore))
-                        add(context.getString(R.string.micro_details_nfl_home, game.home, game.homeScore))
-                    } else add(context.getString(R.string.micro_details_nfl_no_score))
-                }
+        if (details is MicroTileDetails.Sports) {
+            val game = details.game
+            if (game == null) {
+                add(context.getString(if (details.noResults) R.string.micro_details_nfl_unavailable
+                    else R.string.micro_details_nfl_schedule))
+            } else {
+                val date = DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale)
+                line(R.string.micro_details_nfl_date, date.format(game.date))
+                if (game.kickoff == null) add(context.getString(R.string.micro_details_nfl_kickoff_tbd))
+                else line(R.string.micro_details_nfl_kickoff, dateTime.format(game.kickoff))
                 add("")
-                add(context.getString(R.string.micro_details_nfl_source))
+                if (game.scored) {
+                    add(context.getString(R.string.micro_details_nfl_posted))
+                    add(context.getString(R.string.micro_details_nfl_away, game.away, game.awayScore))
+                    add(context.getString(R.string.micro_details_nfl_home, game.home, game.homeScore))
+                } else add(context.getString(R.string.micro_details_nfl_no_score))
             }
+            add("")
+            add(context.getString(R.string.micro_details_nfl_source))
         }
-        Unit
     }.joinToString("\n")
-    val builder = MaterialAlertDialogBuilder(themed)
-        .setTitle(tile.title)
-        .setMessage(message)
-        .setPositiveButton(R.string.micro_details_done, null)
-        .setNeutralButton(if (tile.details is MicroTileDetails.Stock) R.string.micro_details_open_yahoo
-            else R.string.micro_details_open_nfl) { _, _ ->
-            runCatching {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(tile.url))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    showFeedDetailsDialog(context, { palette }, { frosted }, anchor) { close ->
+        val color = MaterialTheme.colorScheme
+        val height = (LocalConfiguration.current.screenHeightDp.coerceAtLeast(210) * .84f).dp
+        Surface(color = color.surfaceContainerHigh, contentColor = color.onSurface,
+            shape = MaterialTheme.shapes.extraLarge) {
+            Column(Modifier.heightIn(max = height).padding(18.dp)) {
+                Text(tile.title, style = MaterialTheme.typography.titleLarge)
+                Text(message, Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(top = 8.dp),
+                    style = MaterialTheme.typography.bodyMedium)
+                Row(Modifier.align(Alignment.End)) {
+                    TextButton(onClick = { close(); context.launchView(tile.url) }) {
+                        Text(stringResource(R.string.micro_details_open_nfl))
+                    }
+                    TextButton(onClick = close) { Text(stringResource(R.string.micro_details_done)) }
+                }
             }
         }
-    showWidgetDialog(context, anchor, builder.create())
+    }
 }
 
 internal fun showWidgetDialog(context: Context, anchor: View?, dialog: Dialog) {

@@ -1,228 +1,146 @@
-/*
- * This file is part of Neo Feed
- * Copyright (c) 2026   NeoApplications Team
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as
- * published by the Free Software Foundation, either version 3 of the
- * License, or (at your option) any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program.  If not, see <https://www.gnu.org/licenses/>.
- */
-
 package com.saulhdev.feeder.ui.weather
 
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.saulhdev.feeder.R
-import com.saulhdev.feeder.data.weather.HourlyWeather
 import com.saulhdev.feeder.data.weather.WeatherCode
 import com.saulhdev.feeder.data.weather.WeatherData
-import com.saulhdev.feeder.data.weather.windLabel
+import com.saulhdev.feeder.data.weather.apparentLabel
 import com.saulhdev.feeder.data.weather.humidityLabel
 import com.saulhdev.feeder.data.weather.precipLabel
-import com.saulhdev.feeder.data.weather.apparentLabel
+import com.saulhdev.feeder.data.weather.windLabel
+import com.saulhdev.feeder.ui.theme.LocalFrostedFeed
 import kotlin.math.roundToInt
 
 @Composable
-fun WeatherDetailsDialog(
-    weather: WeatherData,
-    onDismiss: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(android.R.string.ok))
-            }
-        },
-        title = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_weather_location),
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.primary
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = weather.cityName,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        painter = painterResource(
-                            id = WeatherCode.getIconRes(weather.weatherCode, weather.isDay)
-                        ),
-                        contentDescription = null,
-                        modifier = Modifier.size(52.dp),
-                        tint = androidx.compose.ui.graphics.Color.Unspecified
-                    )
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Column {
-                        Text(
-                            text = "${weather.temperature.roundToInt()}${weather.unit}",
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = stringResource(id = WeatherCode.getDescriptionRes(weather.weatherCode)),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = stringResource(
-                                id = R.string.weather_feels_like,
-                                weather.apparentLabel()
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    WeatherMetricItem(
-                        iconRes = R.drawable.ic_weather_humidity,
-                        value = weather.humidityLabel()
-                    )
-                    WeatherMetricItem(
-                        iconRes = R.drawable.ic_weather_wind,
-                        value = weather.windLabel()
-                    )
-                    WeatherMetricItem(
-                        iconRes = R.drawable.weather_10,
-                        value = weather.precipLabel()
-                    )
-                    WeatherMetricItem(
-                        iconRes = R.drawable.ic_weather_thermometer,
-                        value = "${weather.maxTemp.roundToInt()}° / ${weather.minTemp.roundToInt()}°"
-                    )
-                }
-
-                if (weather.hourly.isNotEmpty()) {
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-
-                    Text(
-                        text = stringResource(id = R.string.weather_forecast_hourly),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        weather.hourly.forEach { item ->
-                            HourlyWeatherItem(item = item, unit = weather.unit)
-                        }
-                    }
-                }
-            }
+fun WeatherDetailsDialog(weather: WeatherData, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val currentWeather = rememberUpdatedState(weather)
+    val currentColors = rememberUpdatedState(MaterialTheme.colorScheme)
+    val currentFrosted = rememberUpdatedState(LocalFrostedFeed.current)
+    val currentDismiss = rememberUpdatedState(onDismiss)
+    DisposableEffect(context) {
+        val dialog = WeatherDialogHelper.showDetails(
+            context, { currentWeather.value }, { currentColors.value }, { currentFrosted.value },
+            onDismiss = { currentDismiss.value() },
+        )
+        onDispose {
+            dialog?.setOnDismissListener(null)
+            dialog?.dismiss()
         }
-    )
-}
-
-@Composable
-private fun WeatherMetricItem(
-    iconRes: Int,
-    value: String
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Icon(
-            painter = painterResource(id = iconRes),
-            contentDescription = null,
-            modifier = Modifier.size(20.dp),
-            tint = androidx.compose.ui.graphics.Color.Unspecified
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.Medium
-        )
     }
 }
 
+internal enum class WeatherDetailMetric { HUMIDITY, WIND, PRECIPITATION, RANGE, RAIN_CHANCE }
+
+internal fun weatherDetailMetrics(weather: WeatherData): List<Pair<WeatherDetailMetric, String>> =
+    buildList {
+        add(WeatherDetailMetric.HUMIDITY to weather.humidityLabel())
+        add(WeatherDetailMetric.WIND to weather.windLabel())
+        add(WeatherDetailMetric.PRECIPITATION to
+            if (weather.precipitation.isFinite() && weather.precipitation >= 0) weather.precipLabel() else "—")
+        add(WeatherDetailMetric.RANGE to "${weather.maxTemp.roundToInt()}° / ${weather.minTemp.roundToInt()}°")
+        weather.rainChance?.takeIf { it in 0..100 }?.let { add(WeatherDetailMetric.RAIN_CHANCE to "$it%") }
+    }
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun HourlyWeatherItem(
-    item: HourlyWeather,
-    unit: String
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(vertical = 4.dp)
-    ) {
-        Text(
-            text = item.time,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Icon(
-            painter = painterResource(
-                id = WeatherCode.getIconRes(item.weatherCode, item.isDay)
-            ),
-            contentDescription = null,
-            modifier = Modifier.size(24.dp),
-            tint = androidx.compose.ui.graphics.Color.Unspecified
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = "${item.temperature.roundToInt()}$unit",
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.Bold
-        )
+internal fun WeatherDetailsContent(weather: WeatherData, onClose: () -> Unit) {
+    val palette = MaterialTheme.colorScheme
+    val frosted = LocalFrostedFeed.current
+    val base = if (frosted) lerp(palette.surfaceContainerHigh, palette.primaryContainer, .18f)
+        else palette.surfaceContainerHigh
+    val splash = if (weather.isDay) palette.primaryContainer else palette.tertiaryContainer
+    val availableHeight = LocalConfiguration.current.screenHeightDp.coerceAtLeast(210)
+    Surface(shape = MaterialTheme.shapes.extraLarge, color = base, contentColor = palette.onSurface) {
+        Column(Modifier.heightIn(max = (availableHeight * .84f).dp).padding(horizontal = 18.dp)) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(top = 16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(painterResource(R.drawable.ic_weather_location), null, Modifier.size(20.dp), tint = palette.primary)
+                    Text(weather.cityName, Modifier.padding(start = 6.dp), style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold)
+                }
+                Spacer(Modifier.height(12.dp))
+                Surface(shape = MaterialTheme.shapes.large, color = base) {
+                    Row(
+                        Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(lerp(base, splash, .55f), base))).padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Image(painterResource(WeatherCode.getIconRes(weather.weatherCode, weather.isDay)), null, Modifier.size(48.dp))
+                        Column(Modifier.padding(start = 12.dp)) {
+                            Text("${weather.temperature.roundToInt()}${weather.unit}", style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Bold)
+                            Text(stringResource(WeatherCode.getDescriptionRes(weather.weatherCode)), style = MaterialTheme.typography.bodyMedium)
+                            if (weather.apparentAvailable) Text(stringResource(R.string.weather_feels_like, weather.apparentLabel()),
+                                style = MaterialTheme.typography.bodySmall, color = palette.onSurfaceVariant)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    weatherDetailMetrics(weather).forEach { (metric, value) ->
+                        val label = stringResource(when (metric) {
+                            WeatherDetailMetric.HUMIDITY -> R.string.weather_detail_humidity
+                            WeatherDetailMetric.WIND -> R.string.weather_detail_wind
+                            WeatherDetailMetric.PRECIPITATION -> R.string.weather_detail_precipitation
+                            WeatherDetailMetric.RANGE -> R.string.weather_detail_range
+                            WeatherDetailMetric.RAIN_CHANCE -> R.string.weather_detail_rain_chance
+                        })
+                        Surface(shape = MaterialTheme.shapes.medium, color = palette.secondaryContainer,
+                            contentColor = palette.onSecondaryContainer) {
+                            Column(Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
+                                Text(label, style = MaterialTheme.typography.labelSmall)
+                                Text(value, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+                if (weather.hourly.isNotEmpty()) {
+                    HorizontalDivider(Modifier.padding(vertical = 12.dp), color = palette.outlineVariant)
+                    Text(stringResource(R.string.weather_forecast_hourly), style = MaterialTheme.typography.titleSmall)
+                    LazyRow(
+                        Modifier.fillMaxWidth().padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        items(weather.hourly) { hour ->
+                            Surface(shape = MaterialTheme.shapes.medium, color = palette.surfaceContainerHighest) {
+                                Column(Modifier.widthIn(min = 56.dp).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(hour.time, style = MaterialTheme.typography.labelSmall, color = palette.onSurfaceVariant)
+                                    Image(painterResource(WeatherCode.getIconRes(hour.weatherCode, hour.isDay)), null,
+                                        Modifier.padding(vertical = 4.dp).size(24.dp))
+                                    Text("${hour.temperature.roundToInt()}${weather.unit}", style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        }
+                    }
+                }
+                if (weather.source.isNotBlank()) {
+                    Text(weather.source, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelSmall,
+                        color = palette.onSurfaceVariant)
+                }
+            }
+            TextButton(onClick = onClose, modifier = Modifier.align(Alignment.End).padding(top = 4.dp, bottom = 6.dp)) {
+                Text(stringResource(android.R.string.ok))
+            }
+        }
     }
 }

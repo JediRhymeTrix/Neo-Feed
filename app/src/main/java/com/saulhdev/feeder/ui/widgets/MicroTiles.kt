@@ -11,11 +11,14 @@ import android.widget.TextView
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
@@ -36,10 +39,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.core.graphics.ColorUtils
 import com.saulhdev.feeder.R
+import com.saulhdev.feeder.ui.theme.LocalFrostedFeed
 import androidx.compose.ui.unit.dp
 import org.koin.compose.koinInject
 import com.saulhdev.feeder.data.content.FeedPreferences
@@ -55,7 +60,7 @@ internal data class MicroTile(
     val details: MicroTileDetails,
 )
 
-private fun movementColor(direction: StockDirection, backgroundColor: Int, neutralColor: Int): Int {
+internal fun movementColor(direction: StockDirection, backgroundColor: Int, neutralColor: Int): Int {
     val generallyLight = ColorUtils.calculateLuminance(backgroundColor) >= 0.18
     val candidate = when (direction) {
         StockDirection.UP -> if (generallyLight) 0xff006b3b.toInt() else 0xff8de4ae.toInt()
@@ -84,6 +89,8 @@ internal fun MicroTileRow(
     val weather by weatherRepo.weatherState.collectAsState()
     val city = explicitCity.ifBlank { (weather as? WeatherState.Success)?.weather?.cityName.orEmpty() }
     val context = LocalContext.current
+    val palette = MaterialTheme.colorScheme
+    val frosted = LocalFrostedFeed.current
     val keyVersion by model.keyVersion.collectAsState()
     var rows by remember(markets, sports, symbols, teams, city) {
         mutableStateOf(model.preview(markets, sports, symbols, teams, city))
@@ -99,7 +106,7 @@ internal fun MicroTileRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(row) { tile ->
                     Surface(
-                        onClick = { showMicroTileDetails(context, tile) },
+                        onClick = { showMicroTileDetails(context, tile, palette, frosted) },
                         shape = MaterialTheme.shapes.large,
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     ) {
@@ -111,33 +118,28 @@ internal fun MicroTileRow(
                             if (stock == null) {
                                 Text(tile.subtitle, style = MaterialTheme.typography.labelSmall,
                                     color = secondary, maxLines = 2)
-                            } else {
-                                Text(
-                                    stock.price ?: stringResource(R.string.micro_stock_quote_shortcut),
-                                    style = if (stock.price == null) MaterialTheme.typography.bodyMedium
-                                        else MaterialTheme.typography.titleLarge,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(top = 3.dp),
-                                )
+                            } else if (stock.price != null) {
+                                val quote = (tile.details as? MicroTileDetails.Stock)?.quote
+                                val tint = movementColor(stock.direction, palette.surfaceContainerHigh.toArgb(), secondary.toArgb())
+                                Text(if (quote != null) stringResource(R.string.stock_currency_price, stock.price, quote.currency)
+                                    else stock.price, style = MaterialTheme.typography.titleLarge,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
                                 stock.move?.let {
-                                    Text(it, style = MaterialTheme.typography.labelMedium,
-                                        color = Color(movementColor(stock.direction,
-                                            MaterialTheme.colorScheme.surfaceContainerHigh.toArgb(), secondary.toArgb())),
+                                    Text(it, style = MaterialTheme.typography.labelMedium, color = Color(tint),
                                         maxLines = 1, modifier = Modifier.padding(top = 2.dp))
                                 }
-                                Text(
-                                    stock.asOf?.let { stringResource(R.string.micro_stock_source_time, it) }
-                                        ?: stringResource(R.string.micro_stock_quote_link),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = secondary, maxLines = 2,
-                                    modifier = Modifier.padding(top = 3.dp),
-                                )
+                                if (quote != null && quote.history.size >= 2) {
+                                    AndroidView(factory = ::StockHistoryChart,
+                                        modifier = Modifier.fillMaxWidth().height(30.dp), update = { chart ->
+                                            chart.bind(quote.history.takeLast(12), tint)
+                                        })
+                                }
                             }
                         }
                     }
                 }
             }
-    }
+        }
     }
 }
 
@@ -146,11 +148,13 @@ internal fun renderOverlayTiles(
     container: LinearLayout,
     tiles: List<MicroTile>,
     backgroundColor: Int,
+    palette: ColorScheme,
     textColor: Int,
     secondaryColor: Int,
     dialogContext: Context = context,
     sort: String = "recent",
     separate: Boolean = false,
+    frosted: Boolean = false,
 ) {
     container.removeAllViews()
     container.visibility = if (tiles.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
@@ -184,17 +188,20 @@ internal fun renderOverlayTiles(
                 label(tile.title, 14f, textColor, bold = true)
                 if (stock == null) {
                     label(tile.subtitle, 11f, secondaryColor, lines = 2)
-                } else {
-                    label(stock.price ?: context.getString(R.string.micro_stock_quote_shortcut),
-                        if (stock.price == null) 14f else 22f, textColor, top = 3)
-                    stock.move?.let {
-                        label(it, 12f, movementColor(stock.direction, backgroundColor, secondaryColor), top = 2, bold = true)
+                } else if (stock.price != null) {
+                    val quote = (tile.details as? MicroTileDetails.Stock)?.quote
+                    val tint = movementColor(stock.direction, backgroundColor, secondaryColor)
+                    label(if (quote != null) context.getString(R.string.stock_currency_price, stock.price, quote.currency)
+                        else stock.price, 22f, textColor, top = 3)
+                    stock.move?.let { label(it, 12f, tint, top = 2, bold = true) }
+                    if (quote != null && quote.history.size >= 2) {
+                        addView(StockHistoryChart(context).apply {
+                            bind(quote.history.takeLast(12), tint)
+                        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(30)))
                     }
-                    label(stock.asOf?.let { context.getString(R.string.micro_stock_source_time, it) }
-                        ?: context.getString(R.string.micro_stock_quote_link), 11f, secondaryColor, lines = 2, top = 3)
                 }
                 isFocusable = true
-                setOnClickListener { anchor -> showMicroTileDetails(dialogContext, tile, anchor) }
+                setOnClickListener { anchor -> showMicroTileDetails(dialogContext, tile, palette, frosted, anchor) }
             }
             row.addView(cell, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
@@ -213,13 +220,13 @@ internal fun StockKeyControl(model: MicroTileRepository = koinInject()) {
     var value by remember { mutableStateOf("") }
     var error by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    TextButton(onClick = { value = ""; error = false; dialog = true }) { Text("Configure Finnhub quotes") }
+    TextButton(onClick = { value = ""; error = false; dialog = true }) { Text(stringResource(R.string.stock_configure)) }
     if (dialog) AlertDialog(
         onDismissRequest = { value = ""; dialog = false },
-        title = { Text("Optional Finnhub key") },
+        title = { Text(stringResource(R.string.stock_key_title)) },
         text = {
             Column {
-                Text("Quotes use your personal Finnhub key. Leave blank and save to clear it.")
+                Text(stringResource(R.string.stock_key_description))
                 OutlinedTextField(value, { value = it; error = false },
                     label = { Text("API key") }, singleLine = true,
                     isError = error, visualTransformation = PasswordVisualTransformation())

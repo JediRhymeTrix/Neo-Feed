@@ -1,0 +1,7 @@
+<resources>
+    <string name="weather_detail_humidity">Humidity</string>
+    <string name="weather_detail_wind">Wind</string>
+    <string name="weather_detail_precipitation">Precipitation</string>
+    <string name="weather_detail_range">High / low</string>
+    <string name="weather_detail_rain_chance">Rain chance</string>
+</resources>

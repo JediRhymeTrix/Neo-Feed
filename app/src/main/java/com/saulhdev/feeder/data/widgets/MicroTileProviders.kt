@@ -13,10 +13,8 @@ import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.json.JSONObject
 
 internal object MicroTileDefaults {
     val stockSymbols = listOf("NVDA", "AAPL", "MSFT", "AMZN", "GOOGL", "SPY")
@@ -133,42 +131,6 @@ private class CsvRows(reader: Reader) {
                 else -> field.append(ch)
             }
             if (field.length > 32_768 || row.size > 256) throw IOException("Unexpected CSV row size.")
-        }
-    }
-}
-
-internal data class StockQuote(
-    val price: Double,
-    val percent: Double?,
-    val asOf: Instant,
-    val change: Double? = null,
-    val open: Double? = null,
-    val high: Double? = null,
-    val low: Double? = null,
-    val previousClose: Double? = null,
-)
-internal class FinnhubQuotes(client: OkHttpClient) {
-    private val safeClient = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
-    suspend fun quote(symbol: String, key: String): StockQuote = withContext(Dispatchers.IO) {
-        require(Regex("[A-Z0-9][A-Z0-9.-]{0,11}").matches(symbol))
-        require(Regex("[A-Za-z0-9_-]{1,128}").matches(key))
-        val url = "https://finnhub.io/api/v1/quote".toHttpUrl().newBuilder().addQueryParameter("symbol", symbol).build()
-        val request = Request.Builder().url(url).header("X-Finnhub-Token", key).build()
-        val call = safeClient.newCall(request)
-        call.timeout().timeout(8, TimeUnit.SECONDS)
-        call.execute().use { response ->
-            check(response.isSuccessful) { "Quote unavailable." }
-            val p = JSONObject(response.body.string())
-            val price = p.optDouble("c")
-            val time = p.optLong("t")
-            check(price.isFinite() && price > 0 && time > 0) { "No quote available." }
-            fun priceField(key: String) = p.optDouble(key).takeIf { it.isFinite() && it > 0 }
-            StockQuote(
-                price, p.optDouble("dp").takeIf { it.isFinite() }, Instant.ofEpochSecond(time),
-                p.optDouble("d").takeIf { it.isFinite() },
-                open = priceField("o"), high = priceField("h"), low = priceField("l"),
-                previousClose = priceField("pc"),
-            )
         }
     }
 }

@@ -273,9 +273,9 @@ class OverlayView internal constructor(
         val host = microTilesHost
         val oldRows = microScrollRows()
         val restoreOffsets = pendingMicroScrollDp.ifEmpty { oldRows.map { dp(it.scrollX) } }
-        renderOverlayTiles(host.context, host, microTiles, palette.surfaceContainerHigh.toArgb(),
+        renderOverlayTiles(host.context, host, microTiles, palette.surfaceContainerHigh.toArgb(), palette,
             palette.onSurface.toArgb(), palette.onSurfaceVariant.toArgb(), dialogContext = this,
-            sort = microTileSort, separate = splitMicroTileRows)
+            sort = microTileSort, separate = splitMicroTileRows, frosted = prefs.frostedSurfaces.getValue())
         val newRows = microScrollRows()
         if (restoreOffsets.isNotEmpty() && newRows.isNotEmpty()) {
             pendingMicroScrollDp = restoreOffsets
@@ -699,7 +699,8 @@ class OverlayView internal constructor(
         val weatherView = rootView.findViewById<MaterialCardView>(R.id.weather_card) ?: return
         overlayWeatherCard = OverlayWeatherCard(
             weatherView,
-            details = { WeatherDialogHelper.showDetails(this, it, weatherView) },
+            details = { weather -> WeatherDialogHelper.showDetails(this, { weather }, { palette },
+                { prefs.frostedSurfaces.getValue() }, weatherView) },
             retry = { weatherRepo.refreshWeather(force = true) },
             enableLocation = {
                 val intent = Intent(context, MainActivity::class.java)

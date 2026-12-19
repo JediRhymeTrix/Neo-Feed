@@ -31,9 +31,12 @@ internal fun stockTilePresentation(
         change?.let { String.format(locale, "%+.2f", if (it == 0.0) 0.0 else it) },
         percent?.let { String.format(locale, "%+.2f%%", if (it == 0.0) 0.0 else it) },
     ).joinToString("  ·  ").ifEmpty { null }
-    // Do not infer a currency or represent a single change snapshot as price history.
+
     return StockTilePresentation(
-        String.format(locale, if (quote.price < 1.0) "%.4f" else "%,.2f", quote.price),
+        formatStockPrice(quote.price, locale),
         move, clock.format(quote.asOf), direction,
     )
 }
+
+internal fun formatStockPrice(price: Double, locale: Locale = Locale.getDefault()): String =
+    String.format(locale, if (price < 1.0) "%.4f" else "%,.2f", price)

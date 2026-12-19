@@ -1,12 +1,16 @@
 package com.saulhdev.feeder.ui.widgets
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
-import com.saulhdev.feeder.data.widgets.FinnhubQuotes
 import com.saulhdev.feeder.data.widgets.MicroTileDefaults
 import com.saulhdev.feeder.data.widgets.NflverseSchedule
+import com.saulhdev.feeder.data.widgets.STOCK_SYMBOL_PATTERN
+import com.saulhdev.feeder.data.widgets.StockCreditBudget
 import com.saulhdev.feeder.data.widgets.StockQuote
+import com.saulhdev.feeder.data.widgets.TwelveDataStockHistory
+import com.saulhdev.feeder.data.widgets.isTwelveDataKey
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -34,29 +38,39 @@ internal class MicroTileRepository(context: Context, client: OkHttpClient) {
     private val version = MutableStateFlow(0)
     val keyVersion = version.asStateFlow()
     private val nfl = NflverseSchedule(client)
-    private val stock = FinnhubQuotes(client)
+    private val stock = TwelveDataStockHistory(client)
+    private val stockCredits = StockCreditBudget()
     private val mutex = Mutex()
     private data class Cache(val key: String, val at: Long, val values: List<MicroTile>, val ttl: Long)
     private var cachedSports: Cache? = null
-    private var cachedStocks: Cache? = null
+    private data class CachedStock(val quote: StockQuote?, val fetchedAt: Long, val retryAt: Long)
+    // Immutable snapshots let the UI render without hitting the encrypted store on the main thread.
+    @Volatile private var cachedStocks = emptyMap<String, CachedStock>()
+    @Volatile private var hasStockKey: Boolean? = null
+    private var stockCooldownUntil = 0L
     private val clock = DateTimeFormatter.ofPattern("MMM d, HH:mm").withZone(ZoneId.systemDefault())
-    private val symbolPattern = Regex("[A-Z0-9][A-Z0-9.-]{0,11}")
     private val teamPattern = Regex("[A-Z]{2,3}")
 
     suspend fun setQuoteKey(raw: String): Boolean = withContext(Dispatchers.IO) {
         val key = raw.trim()
-        if (key.isNotEmpty() && !Regex("[A-Za-z0-9_-]{1,128}").matches(key)) return@withContext false
-        try {
-            val editor = secretPrefs.edit()
-            if (key.isBlank()) editor.remove("finnhub") else editor.putString("finnhub", key)
-            if (!editor.commit()) return@withContext false
-            mutex.withLock { cachedStocks = null; version.value += 1 }
-            true
-        } catch (_: Exception) { false }
+        if (key.isNotEmpty() && !isTwelveDataKey(key)) return@withContext false
+        mutex.withLock {
+            try {
+                val editor = secretPrefs.edit()
+                if (key.isBlank()) editor.remove(TWELVE_DATA_KEY) else editor.putString(TWELVE_DATA_KEY, key)
+                if (!editor.commit()) return@withLock false
+                cachedStocks = emptyMap()
+                hasStockKey = key.isNotEmpty()
+                version.value += 1
+                true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) { false }
+        }
     }
 
     fun preview(markets: Boolean, sports: Boolean, rawSymbols: String, rawTeams: String, city: String): List<MicroTile> =
-        (if (markets) symbolList(rawSymbols).map { marketTile(it, null) } else emptyList()) +
+        (if (markets) stockRows(symbolList(rawSymbols), SystemClock.elapsedRealtime()) else emptyList()) +
             (if (sports) teamList(rawTeams, city).map { scheduleTile(it, false) } else emptyList())
 
     suspend fun load(markets: Boolean, sports: Boolean, rawSymbols: String, rawTeams: String, city: String): List<MicroTile> =
@@ -65,19 +79,10 @@ internal class MicroTileRepository(context: Context, client: OkHttpClient) {
                 val now = System.currentTimeMillis()
                 val syms = symbolList(rawSymbols)
                 val teams = teamList(rawTeams, city)
-                val marketKey = syms.joinToString(",") + ":" + version.value
                 val sportsKey = teams.joinToString(",")
                 coroutineScope {
                     val m = async {
-                        if (!markets) return@async emptyList()
-                        cachedStocks?.takeIf { it.key == marketKey && now - it.at < it.ttl }?.let { return@async it.values }
-                        val token = runCatching { secretPrefs.getString("finnhub", null) }.getOrNull()
-                        val quotes = if (token.isNullOrBlank()) emptyMap() else coroutineScope {
-                            syms.map { s -> async { s to attempt { stock.quote(s, token) } } }.map { it.await() }.toMap()
-                        }
-                        val rows = syms.map { marketTile(it, quotes[it], !token.isNullOrBlank()) }
-                        cachedStocks = Cache(marketKey, now, rows, 15 * 60_000L)
-                        rows
+                        if (markets) loadStocks(syms) else emptyList()
                     }
                     val s = async {
                         if (!sports) return@async emptyList()
@@ -101,10 +106,51 @@ internal class MicroTileRepository(context: Context, client: OkHttpClient) {
             }
         }
 
+    // Called under the same process-global repository mutex in both view surfaces.
+    private suspend fun loadStocks(symbols: List<String>): List<MicroTile> {
+        val token = runCatching { secretPrefs.getString(TWELVE_DATA_KEY, null) }
+            .getOrNull()?.takeIf(::isTwelveDataKey)
+        hasStockKey = token != null
+        val now = SystemClock.elapsedRealtime()
+        if (token == null) {
+            cachedStocks = emptyMap()
+            return stockRows(symbols, now)
+        }
+        val requested = symbols.filter { symbol -> cachedStocks[symbol]?.let { now >= it.retryAt } ?: true }
+        if (requested.isNotEmpty() && now >= stockCooldownUntil && stockCredits.reserve(requested.size, now)) {
+            val batch = attempt { stock.load(requested, token) }
+            val completed = SystemClock.elapsedRealtime()
+            if (batch?.rateLimited == true) stockCooldownUntil = completed + STOCK_CACHE_MILLIS
+            cachedStocks = cachedStocks.toMutableMap().apply {
+                for (symbol in requested) {
+                    val incoming = batch?.quotes?.get(symbol)
+                    val previous = get(symbol)
+                    put(symbol, CachedStock(
+                        quote = incoming ?: previous?.quote,
+                        fetchedAt = if (incoming != null) completed else previous?.fetchedAt ?: 0L,
+                        retryAt = completed + STOCK_CACHE_MILLIS,
+                    ))
+                }
+            }.entries.sortedByDescending { it.value.retryAt }.take(MAX_STOCK_CACHE_SYMBOLS)
+                .associate { it.key to it.value }
+        }
+        return stockRows(symbols, now)
+    }
+
+    private fun stockRows(symbols: List<String>, now: Long): List<MicroTile> {
+        val available = cachedStocks
+        val configured = hasStockKey
+        return symbols.map { symbol ->
+            val quote = if (configured == true) available[symbol]
+                ?.takeIf { now - it.fetchedAt < STOCK_STALE_MILLIS }?.quote else null
+            marketTile(symbol, quote, configured)
+        }
+    }
+
     private suspend inline fun <T> attempt(block: () -> T): T? = try { block() }
     catch (e: CancellationException) { throw e } catch (_: Exception) { null }
 
-    private fun symbolList(raw: String) = split(raw, symbolPattern).ifEmpty { MicroTileDefaults.stockSymbols }.take(6)
+    private fun symbolList(raw: String) = split(raw, STOCK_SYMBOL_PATTERN).ifEmpty { MicroTileDefaults.stockSymbols }.take(6)
     private fun teamList(raw: String, city: String) = split(raw, teamPattern).ifEmpty { MicroTileDefaults.nflTeams(city) }.take(6)
     private fun split(raw: String, pattern: Regex) = raw.split(',', '\n', ' ')
         .map { it.trim().uppercase(Locale.ROOT) }.filter { pattern.matches(it) }.distinct()
@@ -123,6 +169,10 @@ internal class MicroTileRepository(context: Context, client: OkHttpClient) {
     )
 
     companion object {
+        private const val TWELVE_DATA_KEY = "twelve_data"
+        private const val STOCK_CACHE_MILLIS = 15L * 60_000L
+        private const val STOCK_STALE_MILLIS = 48L * 60L * 60_000L
+        private const val MAX_STOCK_CACHE_SYMBOLS = 64
         private const val NFL_URL = "https://www.nfl.com/schedules/"
     }
 }

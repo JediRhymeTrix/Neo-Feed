@@ -103,6 +103,15 @@ fun AppTheme(
             remember(context, themePref, dark) { resolveFeedColorScheme(context, themePref, dark) }
         }
 
+    ResolvedFeedTheme(colorScheme, frosted, content)
+}
+
+@Composable
+internal fun ResolvedFeedTheme(
+    colorScheme: ColorScheme,
+    frosted: Boolean = false,
+    content: @Composable () -> Unit,
+) {
     val shapes = remember {
         Shapes(small = RoundedCornerShape(12.dp), medium = RoundedCornerShape(18.dp),
             large = RoundedCornerShape(25.dp), extraLarge = RoundedCornerShape(30.dp))
