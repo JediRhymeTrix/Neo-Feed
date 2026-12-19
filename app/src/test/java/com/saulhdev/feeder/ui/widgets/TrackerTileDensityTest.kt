@@ -41,7 +41,7 @@ class TrackerTileDensityTest {
         val quote = StockQuote(12.3, null, Instant.parse("2026-12-20T00:00:00Z"),
             history = listOf(StockHistoryPoint(LocalDate.parse("2026-12-18"), 12.3)), exchange = "TSX")
         assertEquals("TSX · Dec 18", stockTileMetadata(quote, Locale.US))
-        assertNull(stockTileMetadata(quote.copy(history = emptyList(), exchange = null), Locale.US))
+        assertEquals("Dec 20", stockTileMetadata(quote.copy(history = emptyList(), exchange = null), Locale.US, ZoneId.of("UTC")))
     }
 
     @Test
@@ -55,6 +55,25 @@ class TrackerTileDensityTest {
         val score = sportsTileSnapshot(game.copy(awayScore = 24, homeScore = 17),
             ZoneId.of("America/Denver"), Locale.US)
         assertEquals(SportsTileLines("24–17", "Dec 19"), sportsTileLines(score, WidgetDensity.BALANCED, "nflverse"))
+    }
+
+    @Test
+    fun equalWidthsApplyOnlyToASingleScrollingRowRegardlessOfItsContent() {
+        assertEquals(188, uniformTrackerWidth(listOf(84, 151, 188), grid = false, separate = false))
+        assertEquals(84, uniformTrackerWidth(listOf(84, 84), grid = false, separate = false))
+        assertEquals(116, uniformTrackerWidth(listOf(116), grid = false, separate = false))
+        assertNull(uniformTrackerWidth(listOf(84, 151, 188), grid = true, separate = false))
+        assertNull(uniformTrackerWidth(listOf(84, 151, 188), grid = false, separate = true))
+        assertNull(uniformTrackerWidth(emptyList(), grid = false, separate = false))
+    }
+
+    @Test
+    fun deckDoesNotAddColumnsUntilNaturalCardWidthsFit() {
+        assertEquals(1, trackerGridColumns(230, listOf(116, 188)))
+        assertEquals(2, trackerGridColumns(300, listOf(84, 116)))
+        assertEquals(1, trackerGridColumns(300, listOf(84, 188)))
+        assertEquals(2, trackerGridColumns(420, listOf(84, 188)))
+        assertEquals(3, trackerGridColumns(850, listOf(84, 188)))
     }
 
     private fun <T> List<T>.singleDistinct(): T = distinct().single()

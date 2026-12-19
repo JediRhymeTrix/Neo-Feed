@@ -15,6 +15,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.saulhdev.feeder.R
 import com.saulhdev.feeder.data.widgets.StockQuote
 import java.text.NumberFormat
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
@@ -38,7 +39,10 @@ internal fun StockDetailsContent(
                     if (hasKey == true) Text(stringResource(R.string.stock_data_unavailable),
                         Modifier.padding(top = 8.dp), color = palette.onSurfaceVariant)
                 } else {
-                    val data = stockTilePresentation(quote, DateTimeFormatter.ISO_INSTANT)
+                    val usingHistory = quote.provider == "twelve_data"
+                    val displayTime = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+                        .withZone(ZoneId.systemDefault())
+                    val data = stockTilePresentation(quote, displayTime)
                     val trend = movementColor(data.direction, palette.surfaceContainerHigh.toArgb(), palette.onSurfaceVariant.toArgb())
                     Text(stringResource(R.string.stock_currency_price, data.price.orEmpty(), quote.currency),
                         style = MaterialTheme.typography.headlineMedium)
@@ -81,12 +85,17 @@ internal fun StockDetailsContent(
                             }
                         }
                     }
-                    Text(stringResource(R.string.stock_data_attribution), Modifier.padding(top = 10.dp),
-                        style = MaterialTheme.typography.labelSmall, color = palette.onSurfaceVariant)
+                    Text(if (usingHistory) stringResource(R.string.stock_data_attribution)
+                        else stringResource(R.string.stock_finnhub_attribution, data.asOf.orEmpty()),
+                        Modifier.padding(top = 10.dp), style = MaterialTheme.typography.labelSmall,
+                        color = palette.onSurfaceVariant)
                 }
             }
             Row(Modifier.align(Alignment.End)) {
                 if (quote == null) TextButton(onClick = onConfigure) { Text(stringResource(R.string.stock_configure)) }
+                else if (quote.provider == "finnhub") TextButton(onClick = onConfigure) {
+                    Text(stringResource(R.string.stock_chart_options))
+                }
                 TextButton(onClick = onClose) { Text(stringResource(R.string.micro_details_done)) }
             }
         }

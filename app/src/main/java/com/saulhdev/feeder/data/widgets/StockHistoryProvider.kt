@@ -8,6 +8,9 @@ import java.time.ZoneOffset
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -29,7 +32,7 @@ internal data class StockHistoryPoint(
 internal data class StockQuote(
     val price: Double,
     val percent: Double?,
-    /** Session date expressed as exchange-local midnight, for cross-tile sorting only. */
+    /** Provider quote time, or exchange-local midnight for a Twelve Data daily session. */
     val asOf: Instant,
     val change: Double? = null,
     val open: Double? = null,
@@ -40,17 +43,25 @@ internal data class StockQuote(
     val currency: String = "USD",
     val exchange: String? = null,
     val volume: Long? = null,
+    val provider: String = STOCK_PROVIDER_FINNHUB,
 )
+
+internal const val STOCK_PROVIDER_FINNHUB = "finnhub"
+internal const val STOCK_PROVIDER_TWELVE_DATA = "twelve_data"
+
+internal fun stockProviderId(provider: String): String =
+    if (provider == STOCK_PROVIDER_TWELVE_DATA) STOCK_PROVIDER_TWELVE_DATA else STOCK_PROVIDER_FINNHUB
+
+internal fun isStockProviderKey(provider: String, key: String): Boolean =
+    when (stockProviderId(provider)) {
+        STOCK_PROVIDER_TWELVE_DATA -> isTwelveDataKey(key)
+        else -> KEY_PATTERN.matches(key) && !key.equals("demo", ignoreCase = true)
+    }
 
 internal data class StockHistoryBatch(val quotes: Map<String, StockQuote>, val rateLimited: Boolean = false)
 
 internal class TwelveDataStockHistory(client: OkHttpClient) {
-    private val safeClient = client.newBuilder()
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .retryOnConnectionFailure(false)
-        .cache(null)
-        .build()
+    private val safeClient = client.stockDataClient()
 
     suspend fun load(symbols: List<String>, key: String): StockHistoryBatch = withContext(Dispatchers.IO) {
         val selected = symbols.distinct()
@@ -81,6 +92,77 @@ internal class TwelveDataStockHistory(client: OkHttpClient) {
         const val MAX_HISTORY_BYTES = 512L * 1024
     }
 }
+
+/** Finnhub returns timestamped quote snapshots; it does not supply chart history here. */
+internal class FinnhubStockQuotes(client: OkHttpClient) {
+    private val safeClient = client.stockDataClient()
+
+    suspend fun load(symbols: List<String>, key: String): StockHistoryBatch = coroutineScope {
+        val selected = symbols.distinct()
+        require(selected.size in 1..6 && selected.all(STOCK_SYMBOL_PATTERN::matches))
+        require(isStockProviderKey(STOCK_PROVIDER_FINNHUB, key))
+        val outcomes = selected.map { symbol -> async(Dispatchers.IO) { requestQuote(symbol, key) } }.awaitAll()
+        StockHistoryBatch(
+            quotes = selected.zip(outcomes).mapNotNull { (symbol, outcome) ->
+                outcome.quote?.let { symbol to it }
+            }.toMap(),
+            rateLimited = outcomes.any { it.rateLimited },
+        )
+    }
+
+    private data class Outcome(val quote: StockQuote? = null, val rateLimited: Boolean = false)
+
+    private fun requestQuote(symbol: String, key: String): Outcome {
+        val endpoint = "https://finnhub.io/api/v1/quote".toHttpUrl().newBuilder()
+            .addQueryParameter("symbol", symbol)
+            .build()
+        val call = safeClient.newCall(Request.Builder().url(endpoint)
+            .header("X-Finnhub-Token", key)
+            .header("Accept", "application/json")
+            .build())
+        call.timeout().timeout(8, TimeUnit.SECONDS)
+        return try {
+            call.execute().use { response ->
+                if (response.code == 429) return Outcome(rateLimited = true)
+                if (!response.isSuccessful) return Outcome()
+                val payload = response.peekBody(8193).bytes()
+                if (payload.size > 8192) return Outcome()
+                Outcome(parseFinnhubQuote(payload.decodeToString()))
+            }
+        } catch (_: IOException) {
+            Outcome()
+        }
+    }
+}
+
+internal fun parseFinnhubQuote(body: String): StockQuote? {
+    val payload = try {
+        Json.parseToJsonElement(body) as? JsonObject
+    } catch (_: IllegalArgumentException) {
+        null
+    } ?: return null
+    val price = payload.price("c") ?: return null
+    val timestamp = payload.text("t")?.toLongOrNull()?.takeIf { it > 0 } ?: return null
+    val asOf = runCatching { Instant.ofEpochSecond(timestamp) }.getOrNull() ?: return null
+    return StockQuote(
+        price = price,
+        percent = payload.number("dp"),
+        asOf = asOf,
+        change = payload.number("d"),
+        open = payload.price("o"),
+        high = payload.price("h"),
+        low = payload.price("l"),
+        previousClose = payload.price("pc"),
+        provider = STOCK_PROVIDER_FINNHUB,
+    )
+}
+
+private fun OkHttpClient.stockDataClient(): OkHttpClient = newBuilder()
+    .followRedirects(false)
+    .followSslRedirects(false)
+    .retryOnConnectionFailure(false)
+    .cache(null)
+    .build()
 
 internal val STOCK_SYMBOL_PATTERN = Regex("[A-Z0-9][A-Z0-9.-]{0,11}")
 private val KEY_PATTERN = Regex("[A-Za-z0-9_-]{1,128}")
@@ -148,6 +230,7 @@ private fun JsonObject.toStockQuote(requestedSymbol: String): StockQuote? {
         currency = currency,
         exchange = exchange,
         volume = latest.volume,
+        provider = STOCK_PROVIDER_TWELVE_DATA,
     )
 }
 
@@ -160,7 +243,10 @@ private fun JsonObject.number(name: String): Double? =
 private fun JsonObject.price(name: String): Double? = number(name)?.takeIf { it > 0 }
 
 /** Shared by the single repository, process-scoped; does not infer usage on other clients. */
-internal class StockCreditBudget {
+internal class StockCreditBudget(
+    private val minuteLimit: Int = 8,
+    private val rollingDayLimit: Int = 800,
+) {
     private data class Debit(val atMillis: Long, val credits: Int)
     private val debits = ArrayDeque<Debit>()
     private var dailyCredits = 0
@@ -173,7 +259,7 @@ internal class StockCreditBudget {
         }
         val minuteCredits = debits.asReversed().takeWhile { nowMillis - it.atMillis < 60_000L }
             .sumOf { it.credits }
-        if (minuteCredits + credits > 8 || dailyCredits + credits > 800) return false
+        if (minuteCredits + credits > minuteLimit || dailyCredits + credits > rollingDayLimit) return false
         debits.addLast(Debit(nowMillis, credits))
         dailyCredits += credits
         return true

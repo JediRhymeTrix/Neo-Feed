@@ -63,6 +63,10 @@ import com.saulhdev.feeder.ui.widgets.MicroTile
 import com.saulhdev.feeder.ui.widgets.MicroTileRepository
 import com.saulhdev.feeder.ui.widgets.localDoodleView
 import com.saulhdev.feeder.ui.widgets.WidgetDensity
+import com.saulhdev.feeder.ui.widgets.WIDGET_DECK_GAP_DP
+import com.saulhdev.feeder.ui.widgets.WIDGET_WEATHER_FRACTION
+import com.saulhdev.feeder.ui.widgets.useWideWidgetDeck
+import com.saulhdev.feeder.ui.widgets.widgetDeckPartWidth
 import com.saulhdev.feeder.ui.widgets.renderOverlayTiles
 import com.saulhdev.feeder.utils.extensions.safeStartActivity
 import com.saulhdev.feeder.utils.extensions.setCustomTheme
@@ -287,6 +291,33 @@ class OverlayView internal constructor(
         (0 until microTilesHost.childCount)
             .mapNotNull { microTilesHost.getChildAt(it) as? HorizontalScrollView }
 
+    private var wideWidgetDeck = false
+
+    private fun syncWidgetDeck(): Boolean {
+        val config = rootView.resources.configuration
+        val (width, _, font) = lastWeatherBounds ?: Triple(config.screenWidthDp, config.screenHeightDp, config.fontScale)
+        val options = weatherOptions
+        val showWeather = options?.enabled == true && options.state != WeatherState.Idle &&
+            !(options.state == WeatherState.LocationPermissionRequired && options.permissionDismissed)
+        val next = useWideWidgetDeck(width, font, showWeather, microTiles.isNotEmpty())
+        if (next == wideWidgetDeck) return false
+        wideWidgetDeck = next
+        val parent = rootView.findViewById<LinearLayout>(R.id.overlay_widget_deck)
+        val weather = parent.findViewById<View>(R.id.weather_card)
+        val trackers = microTilesHost
+        parent.orientation = if (next) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        weather.updateLayoutParams<LinearLayout.LayoutParams> {
+            this.width = if (next) 0 else ViewGroup.LayoutParams.MATCH_PARENT
+            weight = if (next) WIDGET_WEATHER_FRACTION else 0f
+        }
+        trackers.updateLayoutParams<LinearLayout.LayoutParams> {
+            this.width = if (next) 0 else ViewGroup.LayoutParams.MATCH_PARENT
+            weight = if (next) 1f - WIDGET_WEATHER_FRACTION else 0f
+            marginStart = if (next) px(WIDGET_DECK_GAP_DP.toFloat()) else 0
+        }
+        return true
+    }
+
     private data class TrackerLayout(val stock: WidgetDensity, val sports: WidgetDensity, val widthDp: Int)
 
     private fun trackerLayout(): TrackerLayout {
@@ -296,15 +327,16 @@ class OverlayView internal constructor(
         val height = if (rootView.height > 0) dp(rootView.height - safeEdges.top - safeEdges.bottom).roundToInt()
             else config.screenHeightDp
         val font = liveFontScale ?: config.fontScale
+        val partWidth = widgetDeckPartWidth(width, weather = false, wide = wideWidgetDeck)
         return TrackerLayout(
-            resolveWidgetDensity(stockDensityMode, width, height, font),
-            resolveWidgetDensity(sportsDensityMode, width, height, font),
-            // Preserve the exact width for narrow windows; ordinary widths do not affect fixed card sizes.
-            width.coerceIn(1, 208),
+            resolveWidgetDensity(stockDensityMode, partWidth, height, font),
+            resolveWidgetDensity(sportsDensityMode, partWidth, height, font),
+            if (wideWidgetDeck) partWidth.coerceAtLeast(1) else width.coerceIn(1, 208),
         )
     }
 
-    private fun drawMicroTiles() {
+    private fun drawMicroTiles(resync: Boolean = true) {
+        val layoutChanged = resync && syncWidgetDeck()
         val layout = trackerLayout()
         lastTrackerLayout = layout
         val host = microTilesHost
@@ -313,8 +345,12 @@ class OverlayView internal constructor(
         renderOverlayTiles(host.context, host, microTiles, palette.surfaceContainerHigh.toArgb(), palette,
             palette.onSurface.toArgb(), palette.onSurfaceVariant.toArgb(), dialogContext = this,
             sort = microTileSort, separate = splitMicroTileRows, frosted = prefs.frostedSurfaces.getValue(),
-            stockDensity = layout.stock, sportsDensity = layout.sports, availableWidthDp = layout.widthDp)
+            stockDensity = layout.stock, sportsDensity = layout.sports, availableWidthDp = layout.widthDp,
+            grid = wideWidgetDeck)
         val newRows = microScrollRows()
+        if (wideWidgetDeck && newRows.isEmpty() && restoreOffsets.isNotEmpty()) {
+            pendingMicroScrollDp = restoreOffsets
+        }
         if (restoreOffsets.isNotEmpty() && newRows.isNotEmpty()) {
             pendingMicroScrollDp = restoreOffsets
             newRows.forEachIndexed { index, row ->
@@ -328,10 +364,12 @@ class OverlayView internal constructor(
                 })
             }
         }
+        if (layoutChanged) drawWeather(resync = false)
     }
 
     private data class MicroOptions(
         val stocks: Boolean, val sports: Boolean, val symbols: String, val teams: String, val city: String,
+        val provider: String = "finnhub",
     )
 
     private fun initMicroTiles() {
@@ -354,12 +392,16 @@ class OverlayView internal constructor(
                 configured.ifBlank { (weather as? WeatherState.Success)?.weather?.cityName.orEmpty() }
             }
             val options = combine(prefs.showStockTiles.get(), prefs.showSportsTiles.get(),
-                prefs.widgetSymbols.get(), prefs.widgetTeams.get(), city, ::MicroOptions)
-            combine(options, microModel.keyVersion) { config, _ -> config }.collectLatest { c ->
-                microTiles = microModel.preview(c.stocks, c.sports, c.symbols, c.teams, c.city)
+                prefs.widgetSymbols.get(), prefs.widgetTeams.get(), city) { stocks, sports, symbols, teams, chosenCity ->
+                MicroOptions(stocks, sports, symbols, teams, chosenCity)
+            }
+            combine(options, prefs.stockDataProvider.get(), microModel.keyVersion) { config, provider, _ ->
+                config.copy(provider = provider)
+            }.collectLatest { c ->
+                microTiles = microModel.preview(c.stocks, c.sports, c.symbols, c.teams, c.city, c.provider)
                 drawMicroTiles()
                 if (c.stocks || c.sports) {
-                    microTiles = microModel.load(c.stocks, c.sports, c.symbols, c.teams, c.city)
+                    microTiles = microModel.load(c.stocks, c.sports, c.symbols, c.teams, c.city, c.provider)
                     drawMicroTiles()
                 }
             }
@@ -777,8 +819,9 @@ class OverlayView internal constructor(
         }
     }
 
-    private fun drawWeather() {
+    private fun drawWeather(resync: Boolean = true) {
         if (!::palette.isInitialized) return
+        val layoutChanged = resync && syncWidgetDeck()
         val options = weatherOptions ?: return
         val configuration = rootView.resources.configuration
         val (widthDp, heightDp, fontScale) = lastWeatherBounds ?: Triple(
@@ -787,8 +830,10 @@ class OverlayView internal constructor(
         overlayWeatherCard?.bind(
             options.enabled, options.permissionDismissed, options.state, palette,
             weatherCardLayout(options.complexity, options.height,
-                resolveWidgetDensity(options.densityMode, widthDp, heightDp, fontScale)),
+                resolveWidgetDensity(options.densityMode,
+                    widgetDeckPartWidth(widthDp, weather = true, wide = wideWidgetDeck), heightDp, fontScale)),
         )
+        if (layoutChanged) drawMicroTiles(resync = false)
     }
 
     private fun createMenuList(): List<MenuItem> {

@@ -128,6 +128,7 @@ fun PreferencesPage(
     val showStocks by prefs.showStockTiles.getState()
     val showSports by prefs.showSportsTiles.getState()
     val microPrefs = listOfNotNull(prefs.showStockTiles, prefs.showSportsTiles,
+        prefs.stockDataProvider.takeIf { showStocks },
         prefs.widgetStockDensity.takeIf { showStocks },
         prefs.widgetSportsDensity.takeIf { showSports },
         prefs.miniTileSort.takeIf { showStocks || showSports },

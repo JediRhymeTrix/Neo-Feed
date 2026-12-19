@@ -143,6 +143,18 @@ class FeedPreferences private constructor(val context: Context) : KoinComponent 
         ),
     )
 
+    val stockDataProvider = StringSelectionPref(
+        titleId = R.string.pref_stock_data_provider,
+        icon = Phosphor.Hash,
+        key = stringPreferencesKey("stock_data_provider"),
+        dataStore = dataStore,
+        defaultValue = "finnhub",
+        entries = mapOf(
+            "finnhub" to context.getString(R.string.stock_provider_finnhub),
+            "twelve_data" to context.getString(R.string.stock_provider_twelve),
+        ),
+    )
+
     val widgetSymbols = StringTextPref(
         titleId = R.string.pref_widget_symbols, summaryId = R.string.pref_widget_symbols_summary,
         icon = Phosphor.Hash, key = WIDGET_SYMBOLS, dataStore = dataStore,

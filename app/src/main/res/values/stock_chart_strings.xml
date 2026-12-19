@@ -9,4 +9,11 @@
     <string name="stock_range_30">30 sessions</string>
     <string name="stock_chart_point">%1$s: %2$s %3$s</string>
     <string name="stock_volume">Volume: %1$s</string>
+    <string name="pref_stock_data_provider">Stock data provider</string>
+    <string name="stock_provider_finnhub">Finnhub (quotes)</string>
+    <string name="stock_provider_twelve">Twelve Data (daily charts)</string>
+    <string name="stock_finnhub_key_title">Configure Finnhub key</string>
+    <string name="stock_finnhub_key_description">Use your personal Finnhub key for quoted prices and change. Leave blank and save to clear the key.</string>
+    <string name="stock_finnhub_attribution">Finnhub snapshot · %1$s</string>
+    <string name="stock_chart_options">Chart options</string>
 </resources>

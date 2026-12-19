@@ -54,6 +54,7 @@ import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaf
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -91,9 +92,8 @@ import com.saulhdev.feeder.ui.icons.phosphor.CaretUp
 import com.saulhdev.feeder.ui.icons.phosphor.Filter
 import com.saulhdev.feeder.ui.icons.phosphor.Filtered
 import com.saulhdev.feeder.ui.icons.phosphor.Power
-import com.saulhdev.feeder.ui.widgets.MicroTileRow
+import com.saulhdev.feeder.ui.widgets.FeedWidgetDeck
 import com.saulhdev.feeder.ui.widgets.DailyDoodle
-import com.saulhdev.feeder.ui.weather.WeatherWidget
 import com.saulhdev.feeder.ui.navigation.feedPaneDirective
 import com.saulhdev.feeder.utils.extensions.koinNeoViewModel
 import com.saulhdev.feeder.utils.extensions.launchView
@@ -121,9 +121,17 @@ fun ArticleListPage(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         )
-    val paneNavigator = rememberListDetailPaneScaffoldNavigator<String>(feedPaneDirective())
+    val availablePanes = feedPaneDirective()
+    var hasOpenArticle by rememberSaveable { mutableStateOf(false) }
+    // Flat inner screens can devote the whole lane to the feed until reading starts.
+    // Keep the normal partitioned scaffold for a reported separating vertical hinge.
+    val feedPanes = if (hasOpenArticle || availablePanes.excludedBounds.isNotEmpty()) {
+        availablePanes
+    } else availablePanes.copy(maxHorizontalPartitions = 1)
+    val paneNavigator = rememberListDetailPaneScaffoldNavigator<String>(feedPanes)
     val articleId = paneNavigator.currentDestination
         ?.takeIf { it.pane == ListDetailPaneScaffoldRole.Detail }?.contentKey
+    SideEffect { hasOpenArticle = articleId != null }
 
     val state by viewModel.articleListState.collectAsState()
     val bookmarked by viewModel.bookmarksState.collectAsState()
@@ -327,16 +335,7 @@ fun ArticleListPage(
                                     listState = listState,
                                     content = {
                                         item(key = "header_local_doodle") { DailyDoodle() }
-                                        item(key = "header_weather_widget") {
-                                            WeatherWidget(
-                                                modifier =
-                                                    Modifier.padding(
-                                                        horizontal = 4.dp,
-                                                        vertical = 4.dp,
-                                                    )
-                                            )
-                                        }
-                                        item(key = "header_micro_tiles") { MicroTileRow() }
+                                        item(key = "header_widget_deck") { FeedWidgetDeck(prefs = prefs) }
                                         items(state.articles, key = { it.id }) { item ->
                                             ArticleItem(
                                                 article = item,

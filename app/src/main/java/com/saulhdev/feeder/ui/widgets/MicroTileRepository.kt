@@ -4,13 +4,17 @@ import android.content.Context
 import android.os.SystemClock
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.saulhdev.feeder.data.widgets.FinnhubStockQuotes
 import com.saulhdev.feeder.data.widgets.MicroTileDefaults
 import com.saulhdev.feeder.data.widgets.NflverseSchedule
+import com.saulhdev.feeder.data.widgets.STOCK_PROVIDER_FINNHUB
+import com.saulhdev.feeder.data.widgets.STOCK_PROVIDER_TWELVE_DATA
 import com.saulhdev.feeder.data.widgets.STOCK_SYMBOL_PATTERN
 import com.saulhdev.feeder.data.widgets.StockCreditBudget
 import com.saulhdev.feeder.data.widgets.StockQuote
 import com.saulhdev.feeder.data.widgets.TwelveDataStockHistory
-import com.saulhdev.feeder.data.widgets.isTwelveDataKey
+import com.saulhdev.feeder.data.widgets.isStockProviderKey
+import com.saulhdev.feeder.data.widgets.stockProviderId
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -38,42 +42,56 @@ internal class MicroTileRepository(context: Context, client: OkHttpClient) {
     private val version = MutableStateFlow(0)
     val keyVersion = version.asStateFlow()
     private val nfl = NflverseSchedule(client)
-    private val stock = TwelveDataStockHistory(client)
-    private val stockCredits = StockCreditBudget()
+    private val finnhub = FinnhubStockQuotes(client)
+    private val twelveData = TwelveDataStockHistory(client)
+    private val stockCredits = mapOf(
+        STOCK_PROVIDER_FINNHUB to StockCreditBudget(minuteLimit = 60, rollingDayLimit = Int.MAX_VALUE),
+        STOCK_PROVIDER_TWELVE_DATA to StockCreditBudget(),
+    )
     private val mutex = Mutex()
     private data class Cache(val key: String, val at: Long, val values: List<MicroTile>, val ttl: Long)
     private var cachedSports: Cache? = null
     private data class CachedStock(val quote: StockQuote?, val fetchedAt: Long, val retryAt: Long)
-    // Immutable snapshots let the UI render without hitting the encrypted store on the main thread.
-    @Volatile private var cachedStocks = emptyMap<String, CachedStock>()
-    @Volatile private var hasStockKey: Boolean? = null
-    private var stockCooldownUntil = 0L
+    private data class StockCache(val hasKey: Boolean, val entries: Map<String, CachedStock> = emptyMap())
+    // Always select the source first. Preview uses an immutable, provider-isolated snapshot.
+    @Volatile private var stockCache = emptyMap<String, StockCache>()
+    private val stockCooldownUntil = mutableMapOf<String, Long>()
     private val clock = DateTimeFormatter.ofPattern("MMM d, HH:mm").withZone(ZoneId.systemDefault())
     private val teamPattern = Regex("[A-Z]{2,3}")
 
-    suspend fun setQuoteKey(raw: String): Boolean = withContext(Dispatchers.IO) {
-        val key = raw.trim()
-        if (key.isNotEmpty() && !isTwelveDataKey(key)) return@withContext false
-        mutex.withLock {
-            try {
-                val editor = secretPrefs.edit()
-                if (key.isBlank()) editor.remove(TWELVE_DATA_KEY) else editor.putString(TWELVE_DATA_KEY, key)
-                if (!editor.commit()) return@withLock false
-                cachedStocks = emptyMap()
-                hasStockKey = key.isNotEmpty()
-                version.value += 1
-                true
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) { false }
+    suspend fun setQuoteKey(raw: String, provider: String = STOCK_PROVIDER_FINNHUB): Boolean =
+        withContext(Dispatchers.IO) {
+            val source = stockProviderId(provider)
+            val key = raw.trim()
+            if (key.isNotEmpty() && !isStockProviderKey(source, key)) return@withContext false
+            mutex.withLock {
+                try {
+                    val stored = secretPrefs.getString(source, null)
+                    if (stored == key.ifEmpty { null }) return@withLock true
+                    val editor = secretPrefs.edit()
+                    if (key.isBlank()) editor.remove(source) else editor.putString(source, key)
+                    if (!editor.commit()) return@withLock false
+                    stockCache = stockCache + (source to StockCache(hasKey = key.isNotEmpty()))
+                    stockCooldownUntil.remove(source)
+                    version.value += 1
+                    true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) { false }
+            }
         }
-    }
 
-    fun preview(markets: Boolean, sports: Boolean, rawSymbols: String, rawTeams: String, city: String): List<MicroTile> =
-        (if (markets) stockRows(symbolList(rawSymbols), SystemClock.elapsedRealtime()) else emptyList()) +
+    fun preview(
+        markets: Boolean, sports: Boolean, rawSymbols: String, rawTeams: String, city: String,
+        provider: String = STOCK_PROVIDER_FINNHUB,
+    ): List<MicroTile> =
+        (if (markets) stockRows(symbolList(rawSymbols), SystemClock.elapsedRealtime(), stockProviderId(provider)) else emptyList()) +
             (if (sports) teamList(rawTeams, city).map { scheduleTile(it, false) } else emptyList())
 
-    suspend fun load(markets: Boolean, sports: Boolean, rawSymbols: String, rawTeams: String, city: String): List<MicroTile> =
+    suspend fun load(
+        markets: Boolean, sports: Boolean, rawSymbols: String, rawTeams: String, city: String,
+        provider: String = STOCK_PROVIDER_FINNHUB,
+    ): List<MicroTile> =
         withContext(Dispatchers.IO) {
             mutex.withLock {
                 val now = System.currentTimeMillis()
@@ -82,7 +100,7 @@ internal class MicroTileRepository(context: Context, client: OkHttpClient) {
                 val sportsKey = teams.joinToString(",")
                 coroutineScope {
                     val m = async {
-                        if (markets) loadStocks(syms) else emptyList()
+                        if (markets) loadStocks(syms, stockProviderId(provider)) else emptyList()
                     }
                     val s = async {
                         if (!sports) return@async emptyList()
@@ -107,23 +125,29 @@ internal class MicroTileRepository(context: Context, client: OkHttpClient) {
         }
 
     // Called under the same process-global repository mutex in both view surfaces.
-    private suspend fun loadStocks(symbols: List<String>): List<MicroTile> {
-        val token = runCatching { secretPrefs.getString(TWELVE_DATA_KEY, null) }
-            .getOrNull()?.takeIf(::isTwelveDataKey)
-        hasStockKey = token != null
+    private suspend fun loadStocks(symbols: List<String>, source: String): List<MicroTile> {
+        // These identifiers intentionally match each provider's independent encrypted legacy slot.
+        val token = runCatching { secretPrefs.getString(source, null) }
+            .getOrNull()?.takeIf { isStockProviderKey(source, it) }
         val now = SystemClock.elapsedRealtime()
         if (token == null) {
-            cachedStocks = emptyMap()
-            return stockRows(symbols, now)
+            stockCache = stockCache + (source to StockCache(hasKey = false))
+            return stockRows(symbols, now, source)
         }
-        val requested = symbols.filter { symbol -> cachedStocks[symbol]?.let { now >= it.retryAt } ?: true }
-        if (requested.isNotEmpty() && now >= stockCooldownUntil && stockCredits.reserve(requested.size, now)) {
-            val batch = attempt { stock.load(requested, token) }
+        val existing = stockCache[source]?.entries.orEmpty()
+        val requested = symbols.filter { symbol -> existing[symbol]?.let { now >= it.retryAt } ?: true }
+        stockCache = stockCache + (source to StockCache(hasKey = true, entries = existing))
+        if (requested.isNotEmpty() && now >= (stockCooldownUntil[source] ?: 0L) &&
+            stockCredits.getValue(source).reserve(requested.size, now)) {
+            val batch = attempt {
+                if (source == STOCK_PROVIDER_TWELVE_DATA) twelveData.load(requested, token)
+                else finnhub.load(requested, token)
+            }
             val completed = SystemClock.elapsedRealtime()
-            if (batch?.rateLimited == true) stockCooldownUntil = completed + STOCK_CACHE_MILLIS
-            cachedStocks = cachedStocks.toMutableMap().apply {
+            if (batch?.rateLimited == true) stockCooldownUntil[source] = completed + STOCK_CACHE_MILLIS
+            val updated = existing.toMutableMap().apply {
                 for (symbol in requested) {
-                    val incoming = batch?.quotes?.get(symbol)
+                    val incoming = batch?.quotes?.get(symbol)?.takeIf { it.provider == source }
                     val previous = get(symbol)
                     put(symbol, CachedStock(
                         quote = incoming ?: previous?.quote,
@@ -133,17 +157,17 @@ internal class MicroTileRepository(context: Context, client: OkHttpClient) {
                 }
             }.entries.sortedByDescending { it.value.retryAt }.take(MAX_STOCK_CACHE_SYMBOLS)
                 .associate { it.key to it.value }
+            stockCache = stockCache + (source to StockCache(hasKey = true, entries = updated))
         }
-        return stockRows(symbols, now)
+        return stockRows(symbols, SystemClock.elapsedRealtime(), source)
     }
 
-    private fun stockRows(symbols: List<String>, now: Long): List<MicroTile> {
-        val available = cachedStocks
-        val configured = hasStockKey
+    private fun stockRows(symbols: List<String>, now: Long, source: String): List<MicroTile> {
+        val snapshot = stockCache[source]
         return symbols.map { symbol ->
-            val quote = if (configured == true) available[symbol]
+            val quote = if (snapshot?.hasKey == true) snapshot.entries[symbol]
                 ?.takeIf { now - it.fetchedAt < STOCK_STALE_MILLIS }?.quote else null
-            marketTile(symbol, quote, configured)
+            marketTile(symbol, quote, snapshot?.hasKey)
         }
     }
 
@@ -169,7 +193,6 @@ internal class MicroTileRepository(context: Context, client: OkHttpClient) {
     )
 
     companion object {
-        private const val TWELVE_DATA_KEY = "twelve_data"
         private const val STOCK_CACHE_MILLIS = 15L * 60_000L
         private const val STOCK_STALE_MILLIS = 48L * 60L * 60_000L
         private const val MAX_STOCK_CACHE_SYMBOLS = 64

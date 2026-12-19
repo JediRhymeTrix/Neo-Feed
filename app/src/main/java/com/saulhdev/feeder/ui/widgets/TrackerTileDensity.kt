@@ -49,9 +49,11 @@ internal fun stockTileMove(
 internal fun stockTileMetadata(
     quote: StockQuote,
     locale: Locale = Locale.getDefault(),
+    zone: ZoneId = ZoneId.systemDefault(),
 ): String? = listOfNotNull(
     quote.exchange,
-    quote.history.lastOrNull()?.date?.format(DateTimeFormatter.ofPattern("MMM d", locale)),
+    quote.history.lastOrNull()?.date?.format(DateTimeFormatter.ofPattern("MMM d", locale))
+        ?: quote.asOf.atZone(zone).format(DateTimeFormatter.ofPattern("MMM d", locale)),
 ).joinToString(" · ").ifBlank { null }
 
 internal data class SportsTileSnapshot(
@@ -89,3 +91,15 @@ internal fun sportsTileLines(snapshot: SportsTileSnapshot, density: WidgetDensit
             SportsTileLines(primary, caption)
         }
     }
+
+
+/** A single scrolling row gets the widest natural card; separate and grid layouts do not. */
+internal fun uniformTrackerWidth(widthsDp: Collection<Int>, grid: Boolean, separate: Boolean): Int? =
+    if (grid || separate) null else widthsDp.maxOrNull()
+
+/** Do not squeeze intervals, ticker labels or readable text just to fit another column. */
+internal fun trackerGridColumns(widthDp: Int, naturalWidthsDp: Collection<Int>): Int {
+    val cell = (naturalWidthsDp.maxOrNull() ?: 120).coerceAtLeast(96)
+    val available = (widthDp - 24).coerceAtLeast(1)
+    return ((available + 8) / (cell + 8)).coerceIn(1, 3)
+}
