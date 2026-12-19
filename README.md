@@ -1,3 +1,15 @@
+## Neo Feed Enhanced
+
+This is an independent [fork of NeoApplications/Neo-Feed](https://github.com/NeoApplications/Neo-Feed). It keeps the same Android application ID and adds shared app/launcher theming, richer weather, foldable layouts, and optional stock, sports and artwork widgets. The latest upstream history, including its normal certificate validation, is retained.
+
+- [Fork releases](../../releases) and [build checks](../../actions)
+- [Installation and upgrade instructions](INSTALL.txt)
+- [Widget parity checklist](docs/widget-parity.md)
+
+Fork release kits produce an APK locally using the owner's established signing identity. They are not upstream APKs and are not directly installable. The public repository and workflow do not contain the release key, unlock credential, or encrypted owner backup. Do not uninstall an existing installation unless you have verified that its signing certificate differs and exported the data you want to keep.
+
+The information below describes the upstream project.
+
 <h1 align="center">
   <img src="fastlane/metadata/android/en-US/images/icon.png" alt="Neo Store's icon" width="192" height="192"/>
   <br>
