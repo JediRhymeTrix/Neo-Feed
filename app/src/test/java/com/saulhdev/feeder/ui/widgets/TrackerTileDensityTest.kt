@@ -77,4 +77,14 @@ class TrackerTileDensityTest {
     }
 
     private fun <T> List<T>.singleDistinct(): T = distinct().single()
+    @Test
+    fun tickerHeaderShowsOnlyARealSignedPercentage() {
+        val quote = StockQuote(12.3, 2.34, Instant.parse("2026-12-20T00:00:00Z"), change = 0.55)
+        assertEquals("+2.34%", stockTilePercent(quote, Locale.US))
+        assertEquals("-2.34%", stockTilePercent(quote.copy(percent = -2.34), Locale.US))
+        assertEquals("+0.00%", stockTilePercent(quote.copy(percent = -0.0), Locale.US))
+        assertNull(stockTilePercent(quote.copy(percent = null), Locale.US))
+        assertNull(stockTilePercent(quote.copy(percent = Double.NaN), Locale.US))
+        assertNull(stockTilePercent(null, Locale.US))
+    }
 }

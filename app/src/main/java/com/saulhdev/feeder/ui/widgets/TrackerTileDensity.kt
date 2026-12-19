@@ -35,14 +35,11 @@ internal fun trackerTileProfile(
     )
 }
 
-internal fun stockTileMove(
-    quote: StockQuote,
-    formattedMove: String?,
-    density: WidgetDensity,
+internal fun stockTilePercent(
+    quote: StockQuote?,
     locale: Locale = Locale.getDefault(),
 ): String? {
-    if (density != WidgetDensity.COMPACT) return formattedMove
-    val percent = quote.percent?.takeIf(Double::isFinite) ?: return formattedMove
+    val percent = quote?.percent?.takeIf(Double::isFinite) ?: return null
     return String.format(locale, "%+.2f%%", if (percent == 0.0) 0.0 else percent)
 }
 

@@ -25,8 +25,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePadding
-import androidx.recyclerview.widget.GridLayoutManager
-import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.google.android.libraries.gsa.d.a.OverlayController
@@ -56,11 +55,17 @@ import com.saulhdev.feeder.ui.views.AbstractFloatingView
 import com.saulhdev.feeder.ui.views.DialogMenu
 import com.saulhdev.feeder.ui.views.FilterBottomSheet
 import com.saulhdev.feeder.ui.weather.OverlayWeatherCard
+import com.saulhdev.feeder.ui.weather.WeatherDetail
 import com.saulhdev.feeder.ui.weather.WeatherDialogHelper
 import com.saulhdev.feeder.ui.weather.weatherCardLayout
 import com.saulhdev.feeder.ui.widgets.resolveWidgetDensity
 import com.saulhdev.feeder.ui.widgets.MicroTile
 import com.saulhdev.feeder.ui.widgets.MicroTileRepository
+import com.saulhdev.feeder.ui.widgets.MicroTileDetails
+import com.saulhdev.feeder.ui.widgets.NativeDeckExtras
+import com.saulhdev.feeder.ui.widgets.decideWideDeckExpansion
+import com.saulhdev.feeder.ui.widgets.microTileRows
+import com.saulhdev.feeder.ui.widgets.showMicroTileDetails
 import com.saulhdev.feeder.ui.widgets.localDoodleView
 import com.saulhdev.feeder.ui.widgets.WidgetDensity
 import com.saulhdev.feeder.ui.widgets.WIDGET_DECK_GAP_DP
@@ -118,7 +123,8 @@ class OverlayView internal constructor(
 
     private lateinit var rootView: View
     private lateinit var adapter: FeedAdapter
-    private lateinit var grid: GridLayoutManager
+    private lateinit var grid: StaggeredGridLayoutManager
+    private var visibleArticlePositions = IntArray(1)
     private var pendingScroll: OverlayFeedPosition? = null
     private var pendingCollapsedHeader = false
     private var pendingMicroScrollDp: List<Float> = emptyList()
@@ -169,6 +175,7 @@ class OverlayView internal constructor(
         initHeader()
         observeFeed()
         initViewport()
+        initDeckExtras()
         initWeather()
         updateTheme()
         initMicroTiles()
@@ -292,6 +299,61 @@ class OverlayView internal constructor(
             .mapNotNull { microTilesHost.getChildAt(it) as? HorizontalScrollView }
 
     private var wideWidgetDeck = false
+    private var weatherDeckDetail = WeatherDetail.NOW
+    private lateinit var nativeDeckExtras: NativeDeckExtras
+    private val deckExtrasCallback = Runnable { updateDeckExtras() }
+
+    private fun initDeckExtras() {
+        val weather = rootView.findViewById<View>(R.id.weather_card)
+        nativeDeckExtras = NativeDeckExtras(
+            rootView.findViewById(R.id.overlay_weather_supplement),
+            rootView.findViewById(R.id.overlay_tracker_supplement),
+            onWeather = { weather.performClick() },
+            onTracker = { tile, anchor ->
+                showMicroTileDetails(this, tile, palette, prefs.frostedSurfaces.getValue(), anchor)
+            },
+        )
+        // Only the baseline views trigger measurements. Supplements are siblings,
+        // so their size can never become the next baseline on either side.
+        val onBaseLayout = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> scheduleDeckExtras() }
+        weather.addOnLayoutChangeListener(onBaseLayout)
+        microTilesHost.addOnLayoutChangeListener(onBaseLayout)
+    }
+
+    private fun scheduleDeckExtras() {
+        if (!::nativeDeckExtras.isInitialized) return
+        rootView.removeCallbacks(deckExtrasCallback)
+        rootView.post(deckExtrasCallback)
+    }
+
+    private fun updateDeckExtras() {
+        if (!::palette.isInitialized || !rootView.isAttachedToWindow) return
+        val weather = rootView.findViewById<View>(R.id.weather_card)
+        fun naturalHeight(view: View): Int {
+            if (view.visibility != View.VISIBLE || view.height <= 0) return 0
+            val margins = view.layoutParams as? ViewGroup.MarginLayoutParams
+            return dp(view.height + (margins?.topMargin ?: 0) + (margins?.bottomMargin ?: 0)).roundToInt()
+        }
+        val expansion = decideWideDeckExpansion(wideWidgetDeck, naturalHeight(weather), naturalHeight(microTilesHost))
+        val weatherData = weatherOptions?.takeIf { options ->
+            expansion.weatherExtraDp > 0 && options.densityMode == "auto" &&
+                options.height == "auto" && options.complexity == "auto"
+        }?.let { (it.state as? WeatherState.Success)?.weather }
+        val eligible = if (expansion.trackersExtraDp > 0) {
+            microTileRows(microTiles, microTileSort, splitMicroTileRows).flatten().filter {
+                when (val details = it.details) {
+                    is MicroTileDetails.Stock -> stockDensityMode == "auto" && details.quote?.provider == prefs.stockDataProvider.getValue()
+                    is MicroTileDetails.Sports -> sportsDensityMode == "auto" && details.game != null
+                }
+            }
+        } else emptyList()
+        nativeDeckExtras.update(
+            expansion, weatherData, weatherDeckDetail, eligible,
+            rootView.findViewById<View>(R.id.overlay_weather_column).width,
+            rootView.findViewById<View>(R.id.overlay_tracker_column).width,
+            palette, liveFontScale ?: rootView.resources.configuration.fontScale,
+        )
+    }
 
     private fun syncWidgetDeck(): Boolean {
         val config = rootView.resources.configuration
@@ -303,8 +365,8 @@ class OverlayView internal constructor(
         if (next == wideWidgetDeck) return false
         wideWidgetDeck = next
         val parent = rootView.findViewById<LinearLayout>(R.id.overlay_widget_deck)
-        val weather = parent.findViewById<View>(R.id.weather_card)
-        val trackers = microTilesHost
+        val weather = parent.findViewById<View>(R.id.overlay_weather_column)
+        val trackers = parent.findViewById<View>(R.id.overlay_tracker_column)
         parent.orientation = if (next) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         weather.updateLayoutParams<LinearLayout.LayoutParams> {
             this.width = if (next) 0 else ViewGroup.LayoutParams.MATCH_PARENT
@@ -365,6 +427,7 @@ class OverlayView internal constructor(
             }
         }
         if (layoutChanged) drawWeather(resync = false)
+        scheduleDeckExtras()
     }
 
     private data class MicroOptions(
@@ -377,7 +440,7 @@ class OverlayView internal constructor(
             combine(prefs.widgetStockDensity.get(), prefs.widgetSportsDensity.get(), ::Pair).collect { (stocks, sports) ->
                 stockDensityMode = stocks
                 sportsDensityMode = sports
-                if (trackerLayout() != lastTrackerLayout) drawMicroTiles()
+                if (trackerLayout() != lastTrackerLayout) drawMicroTiles() else scheduleDeckExtras()
             }
         }
         mainScope.launch {
@@ -556,8 +619,18 @@ class OverlayView internal constructor(
             }
     }
 
+    private fun firstVisibleArticle(): Int {
+        if (visibleArticlePositions.size != grid.spanCount) visibleArticlePositions = IntArray(grid.spanCount)
+        grid.findFirstVisibleItemPositions(visibleArticlePositions)
+        var first = RecyclerView.NO_POSITION
+        for (position in visibleArticlePositions) {
+            if (position >= 0 && (first == RecyclerView.NO_POSITION || position < first)) first = position
+        }
+        return first
+    }
+
     private fun capturePosition(): OverlayFeedPosition? {
-        val first = grid.findFirstVisibleItemPosition()
+        val first = firstVisibleArticle()
         val view = grid.findViewByPosition(first) ?: return null
         val offset = grid.getDecoratedTop(view) - recyclerView.paddingTop
         return OverlayFeedPosition(adapter.articleIdAt(first), first, dp(offset))
@@ -625,7 +698,8 @@ class OverlayView internal constructor(
         }
 
         adapter = FeedAdapter()
-        grid = GridLayoutManager(context, 1)
+        // Independent spans let short, text-only stories keep their actual height.
+        grid = StaggeredGridLayoutManager(1, StaggeredGridLayoutManager.VERTICAL)
         recyclerView.apply {
             layoutManager = grid
             adapter = this@OverlayView.adapter
@@ -638,17 +712,7 @@ class OverlayView internal constructor(
             object : RecyclerView.OnScrollListener() {
                 override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                     super.onScrolled(recyclerView, dx, dy)
-                    if (
-                        (recyclerView.layoutManager as LinearLayoutManager)
-                            .findFirstCompletelyVisibleItemPosition() < 5
-                    ) {
-                        buttonReturnToTop.visibility = View.GONE
-                    } else if (
-                        (recyclerView.layoutManager as LinearLayoutManager)
-                            .findFirstCompletelyVisibleItemPosition() > 5
-                    ) {
-                        buttonReturnToTop.visibility = View.VISIBLE
-                    }
+                    buttonReturnToTop.visibility = if (firstVisibleArticle() >= 5) View.VISIBLE else View.GONE
                 }
             }
         )
@@ -732,6 +796,7 @@ class OverlayView internal constructor(
     override fun onDestroy() {
         if (::rootView.isInitialized) {
             rootView.removeCallbacks(updateViewportCallback)
+            rootView.removeCallbacks(deckExtrasCallback)
             rootView.findViewById<OverlayViewportLayout>(R.id.overlay_root).configurationChanged = null
         }
         feedCollectJob?.cancel()
@@ -827,13 +892,13 @@ class OverlayView internal constructor(
         val (widthDp, heightDp, fontScale) = lastWeatherBounds ?: Triple(
             configuration.screenWidthDp, configuration.screenHeightDp, configuration.fontScale,
         )
-        overlayWeatherCard?.bind(
-            options.enabled, options.permissionDismissed, options.state, palette,
-            weatherCardLayout(options.complexity, options.height,
-                resolveWidgetDensity(options.densityMode,
-                    widgetDeckPartWidth(widthDp, weather = true, wide = wideWidgetDeck), heightDp, fontScale)),
-        )
+        val weatherLayout = weatherCardLayout(options.complexity, options.height,
+            resolveWidgetDensity(options.densityMode,
+                widgetDeckPartWidth(widthDp, weather = true, wide = wideWidgetDeck), heightDp, fontScale))
+        weatherDeckDetail = weatherLayout.detail
+        overlayWeatherCard?.bind(options.enabled, options.permissionDismissed, options.state, palette, weatherLayout)
         if (layoutChanged) drawMicroTiles(resync = false)
+        scheduleDeckExtras()
     }
 
     private fun createMenuList(): List<MenuItem> {

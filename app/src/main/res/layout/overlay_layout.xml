@@ -59,16 +59,44 @@
                     android:gravity="top"
                     android:orientation="vertical">
 
-                    <include
-                        android:id="@+id/weather_card"
-                        layout="@layout/widget_weather_header" />
-
                     <LinearLayout
-                        android:id="@+id/overlay_micro_tiles"
+                        android:id="@+id/overlay_weather_column"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:visibility="gone" />
+                        android:orientation="vertical">
+
+                        <include
+                            android:id="@+id/weather_card"
+                            layout="@layout/widget_weather_header" />
+
+                        <LinearLayout
+                            android:id="@+id/overlay_weather_supplement"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:visibility="gone" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/overlay_tracker_column"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
+
+                        <LinearLayout
+                            android:id="@+id/overlay_micro_tiles"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:visibility="gone" />
+
+                        <LinearLayout
+                            android:id="@+id/overlay_tracker_supplement"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:visibility="gone" />
+                    </LinearLayout>
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.appbar.CollapsingToolbarLayout>

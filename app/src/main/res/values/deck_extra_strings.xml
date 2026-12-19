@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="deck_weather_precip_amount">Precipitation %1$s</string>
+    <string name="deck_weather_next">Next hours</string>
+    <string name="deck_weather_later">Later hours</string>
+    <string name="deck_tracker_open">Open %1$s %2$s</string>
+    <string name="deck_tracker_high">High %1$s %2$s</string>
+    <string name="deck_tracker_low">Low %1$s %2$s</string>
+    <string name="deck_tracker_sessions">%1$s · %2$d sessions</string>
+    <string name="deck_tracker_game_score">%1$s %2$s · %3$s %4$s</string>
+    <string name="deck_tracker_game_matchup">%1$s at %2$s</string>
+</resources>

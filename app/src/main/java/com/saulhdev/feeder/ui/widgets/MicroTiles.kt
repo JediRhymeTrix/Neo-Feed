@@ -32,6 +32,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
@@ -41,6 +42,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -91,6 +93,7 @@ internal fun MicroTileRow(
     model: MicroTileRepository = koinInject(),
     weatherRepo: WeatherRepository = koinInject(),
     grid: Boolean = false,
+    onWideTiles: ((List<MicroTile>) -> Unit)? = null,
 ) {
     val markets by prefs.showStockTiles.getState()
     val sports by prefs.showSportsTiles.getState()
@@ -115,8 +118,11 @@ internal fun MicroTileRow(
     LaunchedEffect(markets, sports, symbols, teams, city, provider, keyVersion) {
         rows = model.load(markets, sports, symbols, teams, city, provider)
     }
-    if (rows.isEmpty()) return
     val displayRows = remember(rows, sort, layout) { microTileRows(rows, sort, layout == "separate") }
+    if (onWideTiles != null) {
+        SideEffect { onWideTiles(displayRows.flatten()) }
+    }
+    if (rows.isEmpty()) return
     val configuration = LocalConfiguration.current
     val fontScale = LocalDensity.current.fontScale
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -227,9 +233,20 @@ private fun TrackerTileBody(card: TrackerCard, palette: ColorScheme, renderChart
     Column(Modifier.fillMaxWidth().heightIn(min = 48.dp)
         .padding(horizontal = profile.horizontalPaddingDp.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.Center) {
-        Text(tile.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
-            overflow = TextOverflow.Ellipsis, maxLines = 1)
         val secondary = palette.onSurfaceVariant
+        val percent = if (isStock && tile.stock?.price != null) stockTilePercent(quote) else null
+        if (percent != null) {
+            val tint = movementColor(tile.stock?.direction ?: StockDirection.FLAT,
+                palette.surfaceContainerHigh.toArgb(), secondary.toArgb())
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(tile.title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(percent, style = MaterialTheme.typography.labelSmall, color = Color(tint),
+                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        } else Text(tile.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+            overflow = TextOverflow.Ellipsis, maxLines = 1)
         if (isStock) {
             val stock = tile.stock
             val price = stock?.price
@@ -238,11 +255,6 @@ private fun TrackerTileBody(card: TrackerCard, palette: ColorScheme, renderChart
                 Text(stringResource(R.string.stock_currency_price, price, quote.currency),
                     style = MaterialTheme.typography.titleLarge, fontSize = profile.priceSp.sp,
                     maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
-                stockTileMove(quote, stock.move, density)?.let {
-                    Text(it, style = MaterialTheme.typography.labelMedium, color = Color(tint),
-                        maxLines = if (density == WidgetDensity.COMPACT) 1 else 2,
-                        overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
-                }
                 if (profile.chartSessions > 0 && quote.history.size >= 2) {
                     val chartSize = Modifier.fillMaxWidth().height(profile.chartHeightDp.dp)
                     if (renderChart) AndroidView(factory = ::StockHistoryChart, modifier = chartSize, update = { chart ->
@@ -373,7 +385,32 @@ private fun overlayTrackerCard(
                 if (bold) setTypeface(typeface, Typeface.BOLD)
             })
         }
-        label(tile.title, 14f, textColor, bold = true)
+        val percent = if (isStock && tile.stock?.price != null) stockTilePercent(quote) else null
+        if (percent != null) {
+            val tint = movementColor(tile.stock?.direction ?: StockDirection.FLAT, backgroundColor, secondaryColor)
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(TextView(context).apply {
+                    text = tile.title
+                    textSize = 14f
+                    setTextColor(textColor)
+                    setTypeface(typeface, Typeface.BOLD)
+                    setSingleLine()
+                    ellipsize = TextUtils.TruncateAt.END
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                addView(TextView(context).apply {
+                    text = percent
+                    textSize = 11f
+                    setTextColor(tint)
+                    setTypeface(typeface, Typeface.BOLD)
+                    setSingleLine()
+                    ellipsize = TextUtils.TruncateAt.END
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    marginStart = dp(5)
+                })
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        } else label(tile.title, 14f, textColor, bold = true)
         if (isStock) {
             val stock = tile.stock
             val price = stock?.price
@@ -381,9 +418,6 @@ private fun overlayTrackerCard(
                 val tint = movementColor(stock.direction, backgroundColor, secondaryColor)
                 label(context.getString(R.string.stock_currency_price, price, quote.currency),
                     profile.priceSp.toFloat(), textColor, lines = 2, top = 3)
-                stockTileMove(quote, stock.move, density)?.let {
-                    label(it, 12f, tint, lines = if (density == WidgetDensity.COMPACT) 1 else 2, top = 2, bold = true)
-                }
                 if (profile.chartSessions > 0 && quote.history.size >= 2) {
                     addView(StockHistoryChart(context).apply {
                         bind(quote.history.takeLast(profile.chartSessions), tint)
