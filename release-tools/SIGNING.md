@@ -24,15 +24,30 @@ material is included in that bundle.
 
 ## GitHub Actions on this fork
 
-Pushes and pull requests test and build the release variant using JDK 21,
-Gradle 9.8.0 and Android SDK 37.0/37.1. No installable APK or signing keys are
-uploaded by CI. To create a signing-kit prerelease, commit a bumped
-`versionCode` and `versionName`, then explicitly push a new `v<versionName>`
-Git tag. The tag must match the APK manifest. The kit is built and verified
-with a throwaway CI key before release, and only its ZIP and SHA-256 are
-published. For the real signer, follow the kit's `README.md` from Termux.
+The trusted default branch's pushes and manual runs test, build and sign with the
+existing release key. Untrusted branches, forks and pull requests run checks only
+and never receive release credentials. No unsigned build or kit is uploaded.
 
-Keep release tag creation restricted to maintainers. This workflow has no
-owner signing secrets or external service credentials; temporary release
-write access is limited to the tag-only publishing job. A signed APK is
-created only on the device that owns the existing Neo Feed key.
+In Settings → Environments, create `neo-feed-release` and restrict deployment
+branches to the trusted default branch **only**. Do not allow tags or other
+branches. Use required reviewer approval and branch/tag protection as appropriate.
+Add two environment secrets:
+
+- `NEO_SIGN_KEYSTORE_B64`: one-line base64 encoding of your **existing** PKCS#12
+  containing the `neo-feed-overlay` alias.
+- `NEO_SIGN_KEYSTORE_PASSWORD`: the existing PKCS#12 password.
+
+Keep the original backup. Do not paste the key, base64, or password into chat, commits,
+logs or ordinary repository variables. Missing credentials or a mismatched signer
+fail closed. Signing uses the pinned certificate
+`ea7d59134f6a6021c66a81460403e1c8bc4c194c1743fe7e61a92593e45158af`.
+Only the verified APK and SHA-256 are uploaded; decrypted inputs are removed at
+the end of the signing step.
+
+For a prerelease, first let the default-branch run for the release commit finish.
+Then push a new `v<versionName>` tag pointing to that exact commit. The tag job
+does not receive signing secrets; it checks default-branch ancestry, retrieves
+the same commit's signed artifact, and checks the checksum, package, version,
+alignment, v2 scheme and signer again before publishing those exact bytes. If
+the signing run hasn't completed, rerun the tag workflow afterward. Artifacts
+are retained for 30 days. Increment Android's versionCode for every new update.
