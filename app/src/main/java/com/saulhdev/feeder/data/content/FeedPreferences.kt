@@ -82,6 +82,15 @@ class FeedPreferences private constructor(val context: Context) : KoinComponent 
         defaultValue = false,
     )
 
+    val showLocalDoodle = BooleanPref(
+        titleId = R.string.pref_daily_doodle, summaryId = R.string.pref_daily_doodle_summary,
+        icon = Phosphor.Swatches, key = SHOW_LOCAL_DOODLE, dataStore = dataStore,
+    )
+    val showGoogleShortcuts = BooleanPref(
+        titleId = R.string.pref_google_shortcuts, summaryId = R.string.pref_google_shortcuts_summary,
+        icon = Phosphor.Browser, key = SHOW_GOOGLE_SHORTCUTS, dataStore = dataStore,
+    )
+
     val showStockTiles = BooleanPref(
         titleId = R.string.pref_stock_tiles, summaryId = R.string.pref_stock_tiles_summary,
         icon = Phosphor.Swatches, key = SHOW_STOCK_TILES, dataStore = dataStore,
@@ -314,6 +323,8 @@ class FeedPreferences private constructor(val context: Context) : KoinComponent 
         val APP_THEME = stringPreferencesKey("pref_app_theme")
         val FEED_TITLE = stringPreferencesKey("pref_feed_title")
         val FROSTED_SURFACES = booleanPreferencesKey("pref_frosted_surfaces")
+        val SHOW_LOCAL_DOODLE = booleanPreferencesKey("pref_daily_doodle")
+        val SHOW_GOOGLE_SHORTCUTS = booleanPreferencesKey("pref_google_shortcuts")
         val SHOW_STOCK_TILES = booleanPreferencesKey("pref_stock_tiles")
         val SHOW_SPORTS_TILES = booleanPreferencesKey("pref_sports_tiles")
         val WIDGET_SYMBOLS = stringPreferencesKey("pref_widget_symbols")

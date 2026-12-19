@@ -39,6 +39,10 @@
     <string name="pref_compact">Compact item layout</string>
     <string name="pref_card_bg">Card background</string>
     <string name="pref_bg_color">Overlay background</string>
+    <string name="pref_daily_doodle">Daily doodle</string>
+    <string name="pref_daily_doodle_summary">Show local seasonal artwork. Tap to open the official Google Doodles archive.</string>
+    <string name="pref_google_shortcuts">Google Finance and sports links</string>
+    <string name="pref_google_shortcuts_summary">Open Google in your browser. Neo Feed does not link or sync your Google account.</string>
     <string name="pref_micro_tiles">Micro tiles</string>
     <string name="pref_stock_tiles">Stocks</string>
     <string name="pref_stock_tiles_summary">Popular picks or your watchlist. Quotes are optional, not live trading data.</string>

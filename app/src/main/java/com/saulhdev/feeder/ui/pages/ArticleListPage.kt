@@ -86,6 +86,7 @@ import com.saulhdev.feeder.ui.icons.phosphor.Filter
 import com.saulhdev.feeder.ui.icons.phosphor.Filtered
 import com.saulhdev.feeder.ui.icons.phosphor.Power
 import com.saulhdev.feeder.ui.widgets.MicroTileRow
+import com.saulhdev.feeder.ui.widgets.DailyDoodleAndLinks
 import com.saulhdev.feeder.ui.weather.WeatherWidget
 import com.saulhdev.feeder.utils.extensions.koinNeoViewModel
 import com.saulhdev.feeder.utils.extensions.launchView
@@ -307,6 +308,7 @@ fun ArticleListPage(
                                     },
                                     listState = listState,
                                     content = {
+                                        item(key = "header_local_doodle") { DailyDoodleAndLinks() }
                                         item(key = "header_weather_widget") {
                                             WeatherWidget(
                                                 modifier =

@@ -34,8 +34,8 @@ android {
         applicationId = "com.saulhdev.neofeed"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2006
-        versionName = "2.0.0-widgets.1"
+        versionCode = 2007
+        versionName = "2.0.0-doodle.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true

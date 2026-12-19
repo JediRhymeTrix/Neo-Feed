@@ -55,6 +55,7 @@ import com.saulhdev.feeder.ui.views.FilterBottomSheet
 import com.saulhdev.feeder.ui.weather.WeatherDialogHelper
 import com.saulhdev.feeder.ui.widgets.MicroTile
 import com.saulhdev.feeder.ui.widgets.MicroTileRepository
+import com.saulhdev.feeder.ui.widgets.localDoodleView
 import com.saulhdev.feeder.ui.widgets.renderOverlayTiles
 import com.saulhdev.feeder.utils.LinearLayoutManagerWrapper
 import com.saulhdev.feeder.utils.extensions.safeStartActivity
@@ -132,6 +133,16 @@ class OverlayView(
         initWeather()
         updateTheme()
         initMicroTiles()
+        mainScope.launch {
+            combine(prefs.showLocalDoodle.get(), prefs.showGoogleShortcuts.get(), ::Pair)
+                .collect { (doodle, links) ->
+                    rootView.findViewById<LinearLayout>(R.id.overlay_daily_doodle).apply {
+                        removeAllViews()
+                        visibility = if (doodle || links) View.VISIBLE else View.GONE
+                        if (doodle || links) addView(localDoodleView(context, doodle, links))
+                    }
+                }
+        }
 
         syncScope.launch {
             viewModel.articleListState.collect { state ->
