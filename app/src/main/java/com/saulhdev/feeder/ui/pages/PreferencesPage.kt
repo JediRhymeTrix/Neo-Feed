@@ -56,6 +56,7 @@ import com.saulhdev.feeder.data.content.StringTextPref
 import com.saulhdev.feeder.data.weather.OPEN_WEATHER_ID
 import com.saulhdev.feeder.data.weather.LEGACY_OPEN_WEATHER_ID
 import com.saulhdev.feeder.data.weather.WeatherRepository
+import com.saulhdev.feeder.ui.widgets.StockKeyControl
 import com.saulhdev.feeder.ui.components.ViewWithActionBar
 import com.saulhdev.feeder.ui.components.dialog.BaseDialog
 import com.saulhdev.feeder.ui.components.dialog.StringSelectionPrefDialogUI
@@ -115,6 +116,10 @@ fun PreferencesPage(
             prefs.weatherUnit,
             prefs.weatherCity,
         )
+    val showStocks by prefs.showStockTiles.getState()
+    val showSports by prefs.showSportsTiles.getState()
+    val microPrefs = listOfNotNull(prefs.showStockTiles, prefs.showSportsTiles,
+        prefs.widgetSymbols.takeIf { showStocks }, prefs.widgetTeams.takeIf { showSports })
     val debugPrefs = listOf(prefs.about)
 
     val openDialog = remember { mutableStateOf(false) }
@@ -144,6 +149,11 @@ fun PreferencesPage(
                     onNavigate = onNavigate,
                     onPrefDialog = onPrefDialog,
                 )
+            }
+            item(key = R.string.pref_micro_tiles) {
+                PreferenceGroup(stringResource(R.string.pref_micro_tiles), prefs = microPrefs,
+                    onNavigate = onNavigate, onPrefDialog = onPrefDialog)
+                if (showStocks) StockKeyControl()
             }
             item(key = R.string.title_service) {
                 PreferenceGroup(

@@ -82,6 +82,23 @@ class FeedPreferences private constructor(val context: Context) : KoinComponent 
         defaultValue = false,
     )
 
+    val showStockTiles = BooleanPref(
+        titleId = R.string.pref_stock_tiles, summaryId = R.string.pref_stock_tiles_summary,
+        icon = Phosphor.Swatches, key = SHOW_STOCK_TILES, dataStore = dataStore,
+    )
+    val showSportsTiles = BooleanPref(
+        titleId = R.string.pref_sports_tiles, summaryId = R.string.pref_sports_tiles_summary,
+        icon = Phosphor.Swatches, key = SHOW_SPORTS_TILES, dataStore = dataStore,
+    )
+    val widgetSymbols = StringTextPref(
+        titleId = R.string.pref_widget_symbols, summaryId = R.string.pref_widget_symbols_summary,
+        icon = Phosphor.Hash, key = WIDGET_SYMBOLS, dataStore = dataStore,
+    )
+    val widgetTeams = StringTextPref(
+        titleId = R.string.pref_widget_teams, summaryId = R.string.pref_widget_teams_summary,
+        icon = Phosphor.Hash, key = WIDGET_TEAMS, dataStore = dataStore,
+    )
+
     val followLauncherNightMode = BooleanPref(
         titleId = R.string.pref_follow_launcher_night,
         summaryId = R.string.pref_follow_launcher_night_summary,
@@ -297,6 +314,10 @@ class FeedPreferences private constructor(val context: Context) : KoinComponent 
         val APP_THEME = stringPreferencesKey("pref_app_theme")
         val FEED_TITLE = stringPreferencesKey("pref_feed_title")
         val FROSTED_SURFACES = booleanPreferencesKey("pref_frosted_surfaces")
+        val SHOW_STOCK_TILES = booleanPreferencesKey("pref_stock_tiles")
+        val SHOW_SPORTS_TILES = booleanPreferencesKey("pref_sports_tiles")
+        val WIDGET_SYMBOLS = stringPreferencesKey("pref_widget_symbols")
+        val WIDGET_TEAMS = stringPreferencesKey("pref_widget_teams")
         val FOLLOW_LAUNCHER_NIGHT = booleanPreferencesKey("pref_follow_launcher_night")
         val OVERLAY_OPACITY = floatPreferencesKey("pref_overlay_opacity")
         val OPEN_IN_BROWSER = booleanPreferencesKey("pref_open_browser")

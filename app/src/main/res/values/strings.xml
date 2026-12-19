@@ -39,6 +39,15 @@
     <string name="pref_compact">Compact item layout</string>
     <string name="pref_card_bg">Card background</string>
     <string name="pref_bg_color">Overlay background</string>
+    <string name="pref_micro_tiles">Micro tiles</string>
+    <string name="pref_stock_tiles">Stocks</string>
+    <string name="pref_stock_tiles_summary">Popular picks or your watchlist. Quotes are optional, not live trading data.</string>
+    <string name="pref_sports_tiles">NFL scores and games</string>
+    <string name="pref_sports_tiles_summary">Defaults use your weather city or popular teams; nflverse scores are not live.</string>
+    <string name="pref_widget_symbols">Stock symbols</string>
+    <string name="pref_widget_symbols_summary">Comma-separated, such as AAPL, SPY. Blank uses popular picks.</string>
+    <string name="pref_widget_teams">NFL team codes</string>
+    <string name="pref_widget_teams_summary">Comma-separated, such as DEN, KC. Blank uses regional picks.</string>
     <string name="pref_feed_title">Feed title</string>
     <string name="pref_feed_title_summary">Shown at the top of Neo Feed and in the launcher panel. Leave blank to restore Neo Feed.</string>
     <string name="pref_frosted_surfaces">Frosted surfaces</string>

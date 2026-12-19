@@ -14,6 +14,7 @@ import android.util.SparseIntArray
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.view.ContextThemeWrapper
 import androidx.compose.material3.ColorScheme
@@ -52,6 +53,9 @@ import com.saulhdev.feeder.ui.views.AbstractFloatingView
 import com.saulhdev.feeder.ui.views.DialogMenu
 import com.saulhdev.feeder.ui.views.FilterBottomSheet
 import com.saulhdev.feeder.ui.weather.WeatherDialogHelper
+import com.saulhdev.feeder.ui.widgets.MicroTile
+import com.saulhdev.feeder.ui.widgets.MicroTileRepository
+import com.saulhdev.feeder.ui.widgets.renderOverlayTiles
 import com.saulhdev.feeder.utils.LinearLayoutManagerWrapper
 import com.saulhdev.feeder.utils.extensions.safeStartActivity
 import com.saulhdev.feeder.utils.extensions.setCustomTheme
@@ -62,6 +66,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import org.koin.core.component.KoinComponent
@@ -80,6 +85,8 @@ class OverlayView(
     OverlayBridge.OverlayBridgeCallback {
     private lateinit var themeHolder: OverlayThemeHolder
     private lateinit var palette: ColorScheme
+    private val microModel: MicroTileRepository by inject()
+    private var microTiles = emptyList<MicroTile>()
     private var lastSystemDark: Boolean? = null
     private val syncScope = CoroutineScope(Dispatchers.IO) + CoroutineName("NeoFeedSync")
     private val mainScope = CoroutineScope(Dispatchers.Main)
@@ -124,6 +131,7 @@ class OverlayView(
         initHeader()
         initWeather()
         updateTheme()
+        initMicroTiles()
 
         syncScope.launch {
             viewModel.articleListState.collect { state ->
@@ -224,6 +232,35 @@ class OverlayView(
         applyBackgrounds(prefs.overlayTransparency.getValue())
         updateStubUi()
         adapter.setTheme(themeHolder.currentTheme)
+        drawMicroTiles()
+    }
+
+    private fun drawMicroTiles() {
+        val host = rootView.findViewById<LinearLayout>(R.id.overlay_micro_tiles)
+        renderOverlayTiles(host.context, host, microTiles, palette.surfaceContainerHigh.toArgb(),
+            palette.onSurface.toArgb(), palette.onSurfaceVariant.toArgb())
+    }
+
+    private data class MicroOptions(
+        val stocks: Boolean, val sports: Boolean, val symbols: String, val teams: String, val city: String,
+    )
+
+    private fun initMicroTiles() {
+        mainScope.launch {
+            val city = combine(prefs.weatherCity.get(), weatherRepo.weatherState) { configured, weather ->
+                configured.ifBlank { (weather as? WeatherState.Success)?.weather?.cityName.orEmpty() }
+            }
+            val options = combine(prefs.showStockTiles.get(), prefs.showSportsTiles.get(),
+                prefs.widgetSymbols.get(), prefs.widgetTeams.get(), city, ::MicroOptions)
+            combine(options, microModel.keyVersion) { config, _ -> config }.collectLatest { c ->
+                microTiles = microModel.preview(c.stocks, c.sports, c.symbols, c.teams, c.city)
+                drawMicroTiles()
+                if (c.stocks || c.sports) {
+                    microTiles = microModel.load(c.stocks, c.sports, c.symbols, c.teams, c.city)
+                    drawMicroTiles()
+                }
+            }
+        }
     }
 
     private fun applyBackgrounds(opacity: Float) {

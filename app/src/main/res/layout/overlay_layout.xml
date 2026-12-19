@@ -48,6 +48,13 @@
                 <include
                     android:id="@+id/weather_card"
                     layout="@layout/widget_weather_header" />
+
+                <LinearLayout
+                    android:id="@+id/overlay_micro_tiles"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone" />
             </LinearLayout>
         </com.google.android.material.appbar.CollapsingToolbarLayout>
 

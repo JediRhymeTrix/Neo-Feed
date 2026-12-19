@@ -85,6 +85,7 @@ import com.saulhdev.feeder.ui.icons.phosphor.CaretUp
 import com.saulhdev.feeder.ui.icons.phosphor.Filter
 import com.saulhdev.feeder.ui.icons.phosphor.Filtered
 import com.saulhdev.feeder.ui.icons.phosphor.Power
+import com.saulhdev.feeder.ui.widgets.MicroTileRow
 import com.saulhdev.feeder.ui.weather.WeatherWidget
 import com.saulhdev.feeder.utils.extensions.koinNeoViewModel
 import com.saulhdev.feeder.utils.extensions.launchView
@@ -315,6 +316,7 @@ fun ArticleListPage(
                                                     )
                                             )
                                         }
+                                        item(key = "header_micro_tiles") { MicroTileRow() }
                                         items(state.articles, key = { it.id }) { item ->
                                             ArticleItem(
                                                 article = item,
