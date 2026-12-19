@@ -12,7 +12,13 @@ kit=$(cd -- "$(dirname -- "$0")" && pwd)
 downloads="$HOME/storage/downloads"
 identity=$1
 backup=${2:-"$downloads/Neo-Feed-Signing-Backup.age"}
-output=${3:-"$downloads/Neo-Feed-Adaptive-Widgets-2008.apk"}
+tag=
+if [[ -r "$kit/release-version" ]]; then
+    IFS= read -r tag < "$kit/release-version"
+    [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9][A-Za-z0-9.-]*)?$ ]] ||
+        die 'Invalid signing kit version.'
+fi
+output=${3:-"$downloads/Neo-Feed-${tag:-Personal-Update}.apk"}
 payload="$kit/update.payload"
 [[ -f $identity && $identity != *.pub ]] || die 'Choose the matching SSH private key file, without .pub.'
 [[ -f $backup ]] || die "Encrypted backup not found: $backup"

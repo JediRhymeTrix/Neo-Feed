@@ -1,44 +1,88 @@
-name: Neo Feeder CI
+name: Android CI and signing kit
+
 on:
-  push:
-    branches: [ main ]
   pull_request:
-    branches: [ main ]
+  push:
+    branches: ['**']
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v3
-      - name: Set up JDK 17
-        uses: actions/setup-java@v3
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          java-version: 17
-          distribution: 'temurin'
+          persist-credentials: false
+      - uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
+        with:
+          distribution: temurin
+          java-version: '21'
           cache: gradle
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*') }}
-          restore-keys: |
-            ${{ runner.os }}-gradle-
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
-      - name: Compile with Gradle
-        run: ./gradlew assembleDebug
-
-      - name: Save name of our Artifact
-        id: set-result-artifact
+      - name: Install Android SDK and build tools
+        shell: bash
         run: |
-          ARTIFACT_PATHNAME_APK=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
-          ARTIFACT_NAME_APK=$(basename $ARTIFACT_PATHNAME_APK)
-          echo "ARTIFACT_NAME_APK is " ${ARTIFACT_NAME_APK}
-          echo "ARTIFACT_PATHNAME_APK=${ARTIFACT_PATHNAME_APK}" >> $GITHUB_ENV
-          echo "ARTIFACT_NAME_APK=${ARTIFACT_NAME_APK}" >> $GITHUB_ENV
-
-      - uses: actions/upload-artifact@v4
+          sdkmanager --licenses < <(yes) >/dev/null
+          sdkmanager 'platforms;android-37.0' 'platforms;android-37.1' 'build-tools;37.0.0'
+      - name: Check scripts and wrapper
+        shell: bash
+        run: |
+          for script in release-tools/build-signing-kit.sh release-tools/sign-update-on-phone.sh; do bash -n "$script"; done
+          printf '%s  %s\n' 238e777fcddd7e34f9708186085def2abd6e08e658505b38718d79d74c21abd5 gradle/wrapper/gradle-wrapper.jar | sha256sum --strict -c -
+      - name: Test and build release variant
+        run: ./gradlew --no-daemon -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false :app:testReleaseUnitTest :app:assembleRelease
+      - name: Verify and package Termux signing kit
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          shopt -s nullglob
+          apks=(app/build/outputs/apk/release/*.apk)
+          [[ ${#apks[@]} == 1 ]]
+          release-tools/build-signing-kit.sh "$RELEASE_TAG" "${apks[0]}" release-out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         with:
-          name: ${{ env.ARTIFACT_NAME_APK }}
-          path: ${{ env.ARTIFACT_PATHNAME_APK }}
+          name: termux-signing-kit
+          path: |
+            release-out/*.zip
+            release-out/*.zip.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: termux-signing-kit
+          path: release-out
+      - name: Publish signing kit prerelease
+        working-directory: release-out
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          [[ $RELEASE_TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9][A-Za-z0-9.-]*)?$ ]]
+          kit="Neo-Feed-${RELEASE_TAG}-Termux-Signing-Kit.zip"
+          checksum="$kit.sha256"
+          [[ -f $kit && -f $checksum ]]
+          [[ "$(sha256sum "$kit")" == "$(cat "$checksum")" ]]
+          gh release create "$RELEASE_TAG" "$kit" "$checksum" --verify-tag --prerelease \
+            --title "Neo Feed $RELEASE_TAG signing kit" \
+            --notes 'Tests passed. This is a Termux signing kit, not an APK. Verify the ZIP against its SHA-256 and follow the included README. Your existing signing key stays on your device.'

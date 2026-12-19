@@ -21,3 +21,18 @@ build outputs, ordinary cloud file storage, or chat.
 
 The source workspace can be restored from a Git bundle. No signing
 material is included in that bundle.
+
+## GitHub Actions on this fork
+
+Pushes and pull requests test and build the release variant using JDK 21,
+Gradle 9.8.0 and Android SDK 37.0/37.1. No installable APK or signing keys are
+uploaded by CI. To create a signing-kit prerelease, commit a bumped
+`versionCode` and `versionName`, then explicitly push a new `v<versionName>`
+Git tag. The tag must match the APK manifest. The kit is built and verified
+with a throwaway CI key before release, and only its ZIP and SHA-256 are
+published. For the real signer, follow the kit's `README.md` from Termux.
+
+Keep release tag creation restricted to maintainers. This workflow has no
+owner signing secrets or external service credentials; temporary release
+write access is limited to the tag-only publishing job. A signed APK is
+created only on the device that owns the existing Neo Feed key.
