@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -56,6 +57,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -70,6 +74,7 @@ import com.saulhdev.feeder.data.weather.WeatherState
 import com.saulhdev.feeder.ui.components.RoundButton
 import com.saulhdev.feeder.ui.icons.Phosphor
 import com.saulhdev.feeder.ui.icons.phosphor.X
+import com.saulhdev.feeder.ui.widgets.resolveWidgetDensity
 import org.koin.compose.koinInject
 import com.saulhdev.feeder.data.weather.windLabel
 import com.saulhdev.feeder.data.weather.humidityLabel
@@ -85,6 +90,7 @@ fun WeatherWidget(
     val showWeather by prefs.weatherProvider.get().collectAsState(initial = false)
     if (!showWeather) return
     val permissionDismissed by prefs.weatherPermissionDismissed.get().collectAsState(initial = true)
+    val densityMode by prefs.widgetWeatherDensity.get().collectAsState(initial = "auto")
 
     val permissionLauncher =
         rememberLauncherForActivityResult(
@@ -107,11 +113,24 @@ fun WeatherWidget(
 
     when (val state = weatherState) {
         is WeatherState.Success -> {
-            WeatherSuccessCard(
-                weather = state.weather,
-                modifier = modifier,
-                onClick = { showDialog = true },
-            )
+            val configuration = LocalConfiguration.current
+            val density = LocalDensity.current
+            val heightPx = LocalWindowInfo.current.containerSize.height
+            val windowHeight = with(density) { heightPx.toDp() }
+            // LazyColumn measures items with unbounded height. Use the current window height
+            // and the width actually allocated to this card (including a narrow list pane).
+            BoxWithConstraints(modifier.fillMaxWidth()) {
+                val widthDp = if (maxWidth.value.isFinite()) maxWidth.value.roundToInt()
+                    else configuration.screenWidthDp
+                val heightDp = if (windowHeight.value > 0f) windowHeight.value.roundToInt()
+                    else configuration.screenHeightDp
+                val tier = resolveWidgetDensity(densityMode, widthDp, heightDp, density.fontScale)
+                WeatherSuccessCard(
+                    weather = state.weather,
+                    layout = weatherCardLayout("auto", "auto", tier),
+                    onClick = { showDialog = true },
+                )
+            }
             if (showDialog) {
                 WeatherDetailsDialog(
                     weather = state.weather,
@@ -159,15 +178,15 @@ fun WeatherWidget(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun WeatherSuccessCard(
+private fun WeatherSuccessCard(
     weather: WeatherData,
-    modifier: Modifier = Modifier,
+    layout: WeatherCardLayout,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val tint = if (weather.isDay) colors.primaryContainer else colors.tertiaryContainer
     Card(
-        modifier = modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(28.dp),
         onClick = onClick,
         colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerHigh),
@@ -175,33 +194,44 @@ fun WeatherSuccessCard(
         Column(
             Modifier.fillMaxWidth()
                 .background(Brush.linearGradient(listOf(tint.copy(alpha = .38f), colors.surfaceContainerHigh)))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(layout.paddingDp.dp),
+            verticalArrangement = Arrangement.spacedBy(layout.spacingDp.dp),
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(weather.cityName, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${weather.maxTemp.roundToInt()}° / ${weather.minTemp.roundToInt()}°",
-                    style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+            if (layout.detail == WeatherDetail.NOW || LocalDensity.current.fontScale >= 1.5f) {
+                Text(weather.cityName, style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (layout.detail != WeatherDetail.NOW) WeatherTemperatureRange(weather)
+            } else {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(weather.cityName, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    WeatherTemperatureRange(weather)
+                }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(painterResource(WeatherCode.getIconRes(weather.weatherCode, weather.isDay)), null,
-                    Modifier.size(48.dp), tint = Color.Unspecified)
+                    Modifier.size(layout.iconDp.dp), tint = Color.Unspecified)
                 Column(Modifier.weight(1f)) {
-                    Text("${weather.temperature.roundToInt()}${weather.unit}", style = MaterialTheme.typography.displaySmall)
+                    Text("${weather.temperature.roundToInt()}${weather.unit}",
+                        style = if (layout.detail == WeatherDetail.NOW) MaterialTheme.typography.headlineSmall
+                            else MaterialTheme.typography.displaySmall)
                     Text(stringResource(WeatherCode.getDescriptionRes(weather.weatherCode)),
                         style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                 }
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (weather.apparentAvailable) WeatherPill(stringResource(R.string.weather_feels_like, weather.apparentLabel()))
-                WeatherPill(weather.windLabel())
-                WeatherPill(stringResource(R.string.weather_humidity_pill, weather.humidityLabel()))
-                weather.rainChance?.let { WeatherPill(stringResource(R.string.weather_chance_pill, it)) }
+            if (layout.detail != WeatherDetail.NOW) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (weather.apparentAvailable) WeatherPill(stringResource(R.string.weather_feels_like, weather.apparentLabel()))
+                    WeatherPill(weather.windLabel())
+                    WeatherPill(stringResource(R.string.weather_humidity_pill, weather.humidityLabel()))
+                    if (layout.detail == WeatherDetail.FORECAST) {
+                        weather.rainChance?.let { WeatherPill(stringResource(R.string.weather_chance_pill, it)) }
+                    }
+                }
             }
-            if (weather.hourly.isNotEmpty()) {
+            if (layout.detail == WeatherDetail.FORECAST && weather.hourly.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     weather.hourly.take(6).forEach { point ->
@@ -218,10 +248,16 @@ fun WeatherSuccessCard(
                     }
                 }
             }
-            if (weather.source.isNotEmpty()) Text(weather.source,
+            if (layout.detail == WeatherDetail.FORECAST && weather.source.isNotEmpty()) Text(weather.source,
                 style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
         }
     }
+}
+
+@Composable
+private fun WeatherTemperatureRange(weather: WeatherData) {
+    Text("${weather.maxTemp.roundToInt()}° / ${weather.minTemp.roundToInt()}°",
+        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable

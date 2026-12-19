@@ -99,6 +99,25 @@ class FeedPreferences private constructor(val context: Context) : KoinComponent 
         titleId = R.string.pref_sports_tiles, summaryId = R.string.pref_sports_tiles_summary,
         icon = Phosphor.Swatches, key = SHOW_SPORTS_TILES, dataStore = dataStore,
     )
+    private fun widgetDensityPreference(title: Int, name: String) = StringSelectionPref(
+        titleId = title,
+        icon = Phosphor.BracketsSquare,
+        key = stringPreferencesKey(name),
+        dataStore = dataStore,
+        defaultValue = "auto",
+        entries = mapOf(
+            "auto" to context.getString(R.string.widget_density_auto),
+            "compact" to context.getString(R.string.widget_density_compact),
+            "balanced" to context.getString(R.string.widget_density_balanced),
+            "rich" to context.getString(R.string.widget_density_rich),
+        ),
+    )
+
+    val widgetWeatherDensity = widgetDensityPreference(R.string.pref_weather_density, "widget_weather_density")
+    val widgetStockDensity = widgetDensityPreference(R.string.pref_stock_density, "widget_stock_density")
+    val widgetSportsDensity = widgetDensityPreference(R.string.pref_sports_density, "widget_sports_density")
+    val widgetDoodleDensity = widgetDensityPreference(R.string.pref_doodle_density, "widget_doodle_density")
+
     val miniTileSort = StringSelectionPref(
         titleId = R.string.pref_mini_tile_sort,
         icon = Phosphor.Hash,

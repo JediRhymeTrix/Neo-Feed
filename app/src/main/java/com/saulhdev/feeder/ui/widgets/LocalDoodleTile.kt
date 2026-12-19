@@ -7,9 +7,13 @@ import android.graphics.Paint
 import android.view.View
 import android.widget.FrameLayout
 import androidx.appcompat.view.ContextThemeWrapper
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.viewinterop.AndroidView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.saulhdev.feeder.R
@@ -18,17 +22,21 @@ import java.time.LocalDate
 import kotlin.math.roundToInt
 import org.koin.compose.koinInject
 
-internal fun localDoodleView(context: Context, expanded: Boolean = false): View {
+internal fun localDoodleView(
+    context: Context,
+    expanded: Boolean = false,
+    density: WidgetDensity = WidgetDensity.BALANCED,
+): View {
     fun dp(n: Int) = (n * context.resources.displayMetrics.density).roundToInt()
     return FrameLayout(context).apply {
         setPadding(dp(8), dp(4), dp(8), dp(4))
-        val artwork = LocalSeasonalArt(context).apply {
+        val artwork = LocalSeasonalArt(context, if (expanded) WidgetDensity.RICH else density).apply {
             contentDescription = context.getString(R.string.daily_artwork_description)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
         }
         val artHeight = if (expanded) {
             (context.resources.configuration.screenHeightDp * .40f).roundToInt().coerceIn(120, 360)
-        } else 66
+        } else artworkHeightDp(density)
         addView(artwork, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(artHeight)))
         if (!expanded) artwork.setOnClickListener { anchor ->
             val themed = ContextThemeWrapper(context, R.style.AppTheme)
@@ -43,10 +51,17 @@ internal fun localDoodleView(context: Context, expanded: Boolean = false): View 
 @Composable
 internal fun DailyDoodle(modifier: Modifier = Modifier, prefs: FeedPreferences = koinInject()) {
     val doodle by prefs.showLocalDoodle.getState()
-    if (doodle) AndroidView(factory = { localDoodleView(it) }, modifier = modifier)
+    if (!doodle) return
+    val mode by prefs.widgetDoodleDensity.getState()
+    val configuration = LocalConfiguration.current
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val widthDp = if (constraints.hasBoundedWidth) maxWidth.value.roundToInt() else configuration.screenWidthDp
+        val density = resolveWidgetDensity(mode, widthDp, configuration.screenHeightDp, configuration.fontScale)
+        key(density) { AndroidView(factory = { localDoodleView(it, density = density) }, modifier = Modifier.fillMaxWidth()) }
+    }
 }
 
-private class LocalSeasonalArt(context: Context) : View(context) {
+private class LocalSeasonalArt(context: Context, private val density: WidgetDensity) : View(context) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val date = LocalDate.now()
     private val colors = when (date.monthValue) {
@@ -62,7 +77,7 @@ private class LocalSeasonalArt(context: Context) : View(context) {
         p.color = colors[0]
         canvas.drawRoundRect(0f, 0f, w, h, h / 3f, h / 3f, p)
         p.color = colors[1]
-        repeat(14) { i ->
+        repeat(artworkBackgroundDetails(density)) { i ->
             val x = w * ((date.dayOfYear * (7 + i) + i * 13) % 100) / 100f
             val y = h * (10 + ((date.dayOfYear * (3 + i) + i * 7) % 79)) / 100f
             if (x < w * .41f || x > w * .59f) canvas.drawCircle(x, y, h * (.018f + (i % 2) * .01f), p)

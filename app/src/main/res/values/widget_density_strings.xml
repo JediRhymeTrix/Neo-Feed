@@ -1,0 +1,10 @@
+<resources>
+    <string name="widget_density_auto">Auto</string>
+    <string name="widget_density_compact">Compact</string>
+    <string name="widget_density_balanced">Balanced</string>
+    <string name="widget_density_rich">Rich</string>
+    <string name="pref_weather_density">Weather widget compactness</string>
+    <string name="pref_stock_density">Stock tile compactness</string>
+    <string name="pref_sports_density">Sports tile compactness</string>
+    <string name="pref_doodle_density">Artwork compactness</string>
+</resources>

@@ -130,7 +130,9 @@ internal class OverlayWeatherCard(
         val range = context.getString(R.string.weather_max_min,
             degrees(weather.maxTemp, weather.unit), degrees(weather.minTemp, weather.unit))
         val configuration = context.resources.configuration
-        if (configuration.fontScale >= 1.5f || configuration.screenWidthDp in 1..320) {
+        if (layout.detail == WeatherDetail.NOW) {
+            host.addView(line, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        } else if (configuration.fontScale >= 1.5f || configuration.screenWidthDp in 1..320) {
             host.addView(line, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             host.addSpaced(label(range, 13f, secondary), 3)
         } else {
@@ -157,7 +159,9 @@ internal class OverlayWeatherCard(
             },
             weather.windLabel(),
             context.getString(R.string.weather_humidity_pill, weather.humidityLabel()),
-            weather.rainChance?.let { context.getString(R.string.weather_chance_pill, it) },
+            weather.rainChance?.takeIf { layout.detail == WeatherDetail.FORECAST }?.let {
+                context.getString(R.string.weather_chance_pill, it)
+            },
         )
         metrics.forEach { metric ->
             chips.addView(label(metric, 12f, palette.onSurfaceVariant.toArgb()).apply {

@@ -103,7 +103,9 @@ fun PreferencesPage(
             prefs.removeDuplicates,
         )
     val filterPrefs = listOf(prefs.blockedWords)
-    val themePrefs = listOf(prefs.appTheme, prefs.followLauncherNightMode, prefs.frostedSurfaces, prefs.showLocalDoodle, prefs.showGoogleShortcuts)
+    val showArtwork by prefs.showLocalDoodle.getState()
+    val themePrefs = listOfNotNull(prefs.appTheme, prefs.followLauncherNightMode, prefs.frostedSurfaces,
+        prefs.showLocalDoodle, prefs.widgetDoodleDensity.takeIf { showArtwork }, prefs.showGoogleShortcuts)
     val currentFeedTitle by prefs.feedTitle.getState()
     val isWeatherEnabled by prefs.weatherProvider.getState()
     val selectedWeatherProvider by prefs.weatherProvider.getState2()
@@ -118,6 +120,7 @@ fun PreferencesPage(
             } else null,
             prefs.weatherUnit,
             prefs.weatherCity,
+            prefs.widgetWeatherDensity.takeIf { isWeatherEnabled },
             prefs.overlayWeatherHeight.takeIf { isWeatherEnabled },
             prefs.overlayWeatherComplexity.takeIf { isWeatherEnabled },
         )
@@ -125,6 +128,8 @@ fun PreferencesPage(
     val showStocks by prefs.showStockTiles.getState()
     val showSports by prefs.showSportsTiles.getState()
     val microPrefs = listOfNotNull(prefs.showStockTiles, prefs.showSportsTiles,
+        prefs.widgetStockDensity.takeIf { showStocks },
+        prefs.widgetSportsDensity.takeIf { showSports },
         prefs.miniTileSort.takeIf { showStocks || showSports },
         prefs.miniTileRows.takeIf { showStocks && showSports },
         prefs.widgetSymbols.takeIf { showStocks }, prefs.widgetTeams.takeIf { showSports })

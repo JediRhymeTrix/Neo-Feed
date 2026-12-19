@@ -58,9 +58,11 @@ import com.saulhdev.feeder.ui.views.FilterBottomSheet
 import com.saulhdev.feeder.ui.weather.OverlayWeatherCard
 import com.saulhdev.feeder.ui.weather.WeatherDialogHelper
 import com.saulhdev.feeder.ui.weather.weatherCardLayout
+import com.saulhdev.feeder.ui.widgets.resolveWidgetDensity
 import com.saulhdev.feeder.ui.widgets.MicroTile
 import com.saulhdev.feeder.ui.widgets.MicroTileRepository
 import com.saulhdev.feeder.ui.widgets.localDoodleView
+import com.saulhdev.feeder.ui.widgets.WidgetDensity
 import com.saulhdev.feeder.ui.widgets.renderOverlayTiles
 import com.saulhdev.feeder.utils.extensions.safeStartActivity
 import com.saulhdev.feeder.utils.extensions.setCustomTheme
@@ -94,6 +96,9 @@ class OverlayView internal constructor(
     private var microTiles = emptyList<MicroTile>()
     private var microTileSort = "recent"
     private var splitMicroTileRows = false
+    private var stockDensityMode = "auto"
+    private var sportsDensityMode = "auto"
+    private var lastTrackerLayout: TrackerLayout? = null
     private var lastSystemDark: Boolean? = null
     private val syncScope = CoroutineScope(Dispatchers.IO) + CoroutineName("NeoFeedSync")
     private val mainScope = CoroutineScope(Dispatchers.Main)
@@ -164,14 +169,10 @@ class OverlayView internal constructor(
         updateTheme()
         initMicroTiles()
         mainScope.launch {
-            prefs.showLocalDoodle.get()
-                .collect { doodle ->
-                    rootView.findViewById<LinearLayout>(R.id.overlay_daily_doodle).apply {
-                        removeAllViews()
-                        visibility = if (doodle) View.VISIBLE else View.GONE
-                        if (doodle) addView(localDoodleView(this@OverlayView))
-                    }
-                }
+            combine(prefs.showLocalDoodle.get(), prefs.widgetDoodleDensity.get(), ::Pair).collect { settings ->
+                artworkSettings = settings
+                drawDailyArtwork()
+            }
         }
 
         mainScope.launch {
@@ -195,6 +196,23 @@ class OverlayView internal constructor(
         } else {
             context.registerReceiver(closeSystemDialogsReceiver, filter)
         }
+    }
+
+    private var artworkSettings = false to "auto"
+    private var currentArtwork: WidgetDensity? = null
+
+    private fun drawDailyArtwork() {
+        val configuration = rootView.resources.configuration
+        val (width, height, font) = lastWeatherBounds ?: Triple(
+            configuration.screenWidthDp, configuration.screenHeightDp, configuration.fontScale)
+        val density = if (artworkSettings.first) resolveWidgetDensity(artworkSettings.second, width, height, font)
+            else null
+        val host = rootView.findViewById<LinearLayout>(R.id.overlay_daily_doodle)
+        host.visibility = if (density != null) View.VISIBLE else View.GONE
+        if (currentArtwork == density) return
+        currentArtwork = density
+        host.removeAllViews()
+        if (density != null) host.addView(localDoodleView(this, density = density))
     }
 
     override fun closePanelIfNeeded(flags: Int) {
@@ -269,13 +287,33 @@ class OverlayView internal constructor(
         (0 until microTilesHost.childCount)
             .mapNotNull { microTilesHost.getChildAt(it) as? HorizontalScrollView }
 
+    private data class TrackerLayout(val stock: WidgetDensity, val sports: WidgetDensity, val widthDp: Int)
+
+    private fun trackerLayout(): TrackerLayout {
+        val config = rootView.resources.configuration
+        val width = if (rootView.width > 0) dp(rootView.width - safeEdges.left - safeEdges.right).roundToInt()
+            else config.screenWidthDp
+        val height = if (rootView.height > 0) dp(rootView.height - safeEdges.top - safeEdges.bottom).roundToInt()
+            else config.screenHeightDp
+        val font = liveFontScale ?: config.fontScale
+        return TrackerLayout(
+            resolveWidgetDensity(stockDensityMode, width, height, font),
+            resolveWidgetDensity(sportsDensityMode, width, height, font),
+            // Preserve the exact width for narrow windows; ordinary widths do not affect fixed card sizes.
+            width.coerceIn(1, 208),
+        )
+    }
+
     private fun drawMicroTiles() {
+        val layout = trackerLayout()
+        lastTrackerLayout = layout
         val host = microTilesHost
         val oldRows = microScrollRows()
         val restoreOffsets = pendingMicroScrollDp.ifEmpty { oldRows.map { dp(it.scrollX) } }
         renderOverlayTiles(host.context, host, microTiles, palette.surfaceContainerHigh.toArgb(), palette,
             palette.onSurface.toArgb(), palette.onSurfaceVariant.toArgb(), dialogContext = this,
-            sort = microTileSort, separate = splitMicroTileRows, frosted = prefs.frostedSurfaces.getValue())
+            sort = microTileSort, separate = splitMicroTileRows, frosted = prefs.frostedSurfaces.getValue(),
+            stockDensity = layout.stock, sportsDensity = layout.sports, availableWidthDp = layout.widthDp)
         val newRows = microScrollRows()
         if (restoreOffsets.isNotEmpty() && newRows.isNotEmpty()) {
             pendingMicroScrollDp = restoreOffsets
@@ -297,6 +335,13 @@ class OverlayView internal constructor(
     )
 
     private fun initMicroTiles() {
+        mainScope.launch {
+            combine(prefs.widgetStockDensity.get(), prefs.widgetSportsDensity.get(), ::Pair).collect { (stocks, sports) ->
+                stockDensityMode = stocks
+                sportsDensityMode = sports
+                if (trackerLayout() != lastTrackerLayout) drawMicroTiles()
+            }
+        }
         mainScope.launch {
             combine(prefs.miniTileSort.get(), prefs.miniTileRows.get(), ::Pair).collect { (sort, layout) ->
                 microTileSort = sort
@@ -446,9 +491,11 @@ class OverlayView internal constructor(
             viewport = spec
             if (pendingScroll == null) previous?.let(::restorePosition)
         }
+        if (trackerLayout() != lastTrackerLayout) drawMicroTiles()
         val weatherBounds = Triple(widthDp, heightDp, fontScale)
         if (weatherBounds != lastWeatherBounds) {
             lastWeatherBounds = weatherBounds
+            drawDailyArtwork()
             drawWeather()
         }
     }
@@ -690,6 +737,7 @@ class OverlayView internal constructor(
         val state: WeatherState,
         val height: String,
         val complexity: String,
+        val densityMode: String = "auto",
     )
 
     private var weatherOptions: WeatherOverlayOptions? = null
@@ -709,11 +757,16 @@ class OverlayView internal constructor(
             },
         )
         mainScope.launch {
-            combine(
+            val overlayOptions = combine(
                 prefs.weatherProvider.get(), prefs.weatherPermissionDismissed.get(),
                 weatherRepo.weatherState, prefs.overlayWeatherHeight.get(),
-                prefs.overlayWeatherComplexity.get(), ::WeatherOverlayOptions,
-            ).collect { options ->
+                prefs.overlayWeatherComplexity.get(),
+            ) { enabled, permissionDismissed, state, height, complexity ->
+                WeatherOverlayOptions(enabled, permissionDismissed, state, height, complexity)
+            }
+            combine(overlayOptions, prefs.widgetWeatherDensity.get()) { options, mode ->
+                options.copy(densityMode = mode)
+            }.collect { options ->
                 val wasEnabled = weatherOptions?.enabled
                 weatherOptions = options
                 drawWeather()
@@ -733,7 +786,8 @@ class OverlayView internal constructor(
         )
         overlayWeatherCard?.bind(
             options.enabled, options.permissionDismissed, options.state, palette,
-            weatherCardLayout(options.complexity, options.height, widthDp, heightDp, fontScale),
+            weatherCardLayout(options.complexity, options.height,
+                resolveWidgetDensity(options.densityMode, widthDp, heightDp, fontScale)),
         )
     }
 
