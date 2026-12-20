@@ -21,6 +21,7 @@ package com.saulhdev.feeder.ui.pages
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,9 +33,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,6 +44,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -71,9 +73,15 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import com.saulhdev.feeder.ui.theme.LocalFrostedFeed
+import com.saulhdev.feeder.ui.theme.feedStartStyle
 import com.saulhdev.feeder.ui.theme.displayFeedTitle
 import androidx.compose.ui.unit.dp
 import com.saulhdev.feeder.NeoApp
@@ -88,7 +96,6 @@ import com.saulhdev.feeder.ui.components.PullToRefreshLazyColumn
 import com.saulhdev.feeder.ui.icons.Phosphor
 import com.saulhdev.feeder.ui.icons.phosphor.ArrowCounterClockwise
 import com.saulhdev.feeder.ui.icons.phosphor.Bookmarks
-import com.saulhdev.feeder.ui.icons.phosphor.CaretUp
 import com.saulhdev.feeder.ui.icons.phosphor.Filter
 import com.saulhdev.feeder.ui.icons.phosphor.Filtered
 import com.saulhdev.feeder.ui.icons.phosphor.Power
@@ -407,11 +414,22 @@ internal fun FeedReloadItem(refresh: FeedRefresh, dismiss: () -> Unit) {
 internal fun FeedStartButton(
     list: androidx.compose.foundation.lazy.LazyListState, bar: androidx.compose.material3.TopAppBarState,
 ) {
-    FloatingActionButton(
-        containerColor = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+    val style = feedStartStyle(MaterialTheme.colorScheme, LocalFrostedFeed.current)
+    Surface(
+        modifier = Modifier.size(dimensionResource(R.dimen.feed_start_size)).semantics { role = Role.Button },
+        shape = RoundedCornerShape(dimensionResource(R.dimen.feed_start_radius)),
+        shadowElevation = dimensionResource(R.dimen.feed_start_elevation),
+        border = style.outline?.let { BorderStroke(1.dp, it) },
+        color = style.fill,
+        contentColor = style.icon,
         onClick = { returnToFeedStart(list, bar) },
     ) {
-        Icon(Phosphor.CaretUp, contentDescription = stringResource(R.string.back_to_top))
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                painterResource(R.drawable.ic_caret_up),
+                contentDescription = stringResource(R.string.back_to_top),
+                modifier = Modifier.size(dimensionResource(R.dimen.feed_start_icon)),
+            )
+        }
     }
 }

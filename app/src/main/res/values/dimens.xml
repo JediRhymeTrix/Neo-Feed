@@ -6,4 +6,8 @@
     <dimen name="small_margin">8dp</dimen>
     <dimen name="card_corner_radius">8dp</dimen>
     <dimen name="card_elevation">4dp</dimen>
+    <dimen name="feed_start_size">56dp</dimen>
+    <dimen name="feed_start_icon">24dp</dimen>
+    <dimen name="feed_start_radius">25dp</dimen>
+    <dimen name="feed_start_elevation">4dp</dimen>
 </resources>

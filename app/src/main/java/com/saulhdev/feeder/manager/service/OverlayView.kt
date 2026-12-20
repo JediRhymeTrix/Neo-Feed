@@ -7,6 +7,8 @@ import android.content.IntentFilter
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
@@ -15,6 +17,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.HorizontalScrollView
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.view.ContextThemeWrapper
@@ -32,7 +35,6 @@ import com.google.android.libraries.gsa.d.a.OverlayController
 import com.google.android.material.appbar.AppBarLayout
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
-import com.google.android.material.floatingactionbutton.FloatingActionButton
 import com.saulhdev.feeder.MainActivity
 import com.saulhdev.feeder.NeoApp
 import com.saulhdev.feeder.R
@@ -51,6 +53,7 @@ import com.saulhdev.feeder.ui.theme.CardTheme
 import com.saulhdev.feeder.ui.theme.OverlayThemeHolder
 import com.saulhdev.feeder.ui.theme.resolveFeedColorScheme
 import com.saulhdev.feeder.ui.theme.feedCardSurface
+import com.saulhdev.feeder.ui.theme.feedStartStyle
 import com.saulhdev.feeder.ui.theme.resolveOverlayDarkMode
 import com.saulhdev.feeder.ui.theme.displayFeedTitle
 import com.saulhdev.feeder.ui.views.AbstractFloatingView
@@ -297,7 +300,7 @@ class OverlayView internal constructor(
         )
         setCustomTheme()
         applyBackgrounds(prefs.overlayTransparency.getValue())
-        updateStubUi()
+        updateStubUi(frosted)
         adapter.setTheme(themeHolder.currentTheme)
         drawMicroTiles()
     }
@@ -500,7 +503,7 @@ class OverlayView internal constructor(
         if (::palette.isInitialized) applyBackgrounds(prefs.overlayTransparency.getValue())
     }
 
-    private fun updateStubUi() {
+    private fun updateStubUi(frosted: Boolean) {
         val theme = themeHolder.currentTheme
         rootView.findViewById<MaterialButton>(R.id.header_settings).iconTint =
             ColorStateList.valueOf(theme.get(CardTheme.Colors.TEXT_COLOR_PRIMARY.ordinal))
@@ -516,10 +519,7 @@ class OverlayView internal constructor(
             .setTextColor(theme.get(CardTheme.Colors.TEXT_COLOR_PRIMARY.ordinal))
 
         updateToggleColor(rootView.findViewById(R.id.header_bookmark), bookmarkVisible)
-        rootView.findViewById<FloatingActionButton>(R.id.button_return_to_top)?.apply {
-            backgroundTintList = ColorStateList.valueOf(palette.primaryContainer.toArgb())
-            imageTintList = ColorStateList.valueOf(palette.onPrimaryContainer.toArgb())
-        }
+        rootView.findViewById<ImageButton>(R.id.button_return_to_top).styleFeedStart(palette, frosted)
         rootView.findViewById<SwipeRefreshLayout>(R.id.swipe_to_refresh).apply {
             setProgressBackgroundColorSchemeColor(palette.surfaceContainer.toArgb())
             setColorSchemeColors(palette.primary.toArgb())
@@ -596,7 +596,7 @@ class OverlayView internal constructor(
             back.updatePadding(left = safe.left, right = safe.right)
             rootView.findViewById<View>(R.id.app_bar).updatePadding(top = safe.top)
             recyclerView.updatePadding(bottom = safe.bottom)
-            rootView.findViewById<FloatingActionButton>(R.id.button_return_to_top)
+            rootView.findViewById<ImageButton>(R.id.button_return_to_top)
                 .updateLayoutParams<ViewGroup.MarginLayoutParams> { bottomMargin = px(20f) + safe.bottom }
         }
         val widthDp = dp(width - safe.left - safe.right).roundToInt()
@@ -933,13 +933,28 @@ internal fun returnOverlayToStart(
     header.setExpanded(true, false)
 }
 
+internal fun ImageButton.styleFeedStart(palette: ColorScheme, frosted: Boolean) {
+    val style = feedStartStyle(palette, frosted)
+    val shape = GradientDrawable().apply {
+        cornerRadius = resources.getDimension(R.dimen.feed_start_radius)
+        setColor(style.fill.toArgb())
+        style.outline?.let { setStroke(resources.displayMetrics.density.roundToInt(), it.toArgb()) }
+    }
+    val ripple = ColorStateList.valueOf(style.icon.copy(alpha = .12f).toArgb())
+    background = RippleDrawable(ripple, shape, null)
+    imageTintList = ColorStateList.valueOf(style.icon.toArgb())
+    val padding = (resources.getDimensionPixelSize(R.dimen.feed_start_size) -
+        resources.getDimensionPixelSize(R.dimen.feed_start_icon)) / 2
+    setPadding(padding, padding, padding, padding)
+}
+
 internal fun bindOverlayControls(
     root: View, grid: StaggeredGridLayoutManager, refresh: FeedRefresh, scope: CoroutineScope,
     syncing: () -> Boolean, returning: (Boolean) -> Unit,
 ) {
     val list = root.findViewById<RecyclerView>(R.id.recycler)
     val header = root.findViewById<AppBarLayout>(R.id.app_bar)
-    val button = root.findViewById<FloatingActionButton>(R.id.button_return_to_top)
+    val button = root.findViewById<ImageButton>(R.id.button_return_to_top)
     val swipe = root.findViewById<SwipeRefreshLayout>(R.id.swipe_to_refresh)
     var pending = false
     fun updateButton() {

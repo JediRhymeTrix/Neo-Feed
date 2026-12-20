@@ -118,18 +118,18 @@
             tools:listitem="@layout/feed_card_story_large" />
     </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 
-    <com.google.android.material.floatingactionbutton.FloatingActionButton
+    <ImageButton
         android:id="@+id/button_return_to_top"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
+        android:layout_width="@dimen/feed_start_size"
+        android:layout_height="@dimen/feed_start_size"
         android:layout_gravity="bottom|end"
         android:layout_marginEnd="24dp"
-        android:layout_marginBottom="64dp"
-        android:backgroundTint="?colorPrimaryContainer"
+        android:layout_marginBottom="20dp"
         android:contentDescription="@string/back_to_top"
-        android:drawablePadding="8dp"
+        android:elevation="@dimen/feed_start_elevation"
+        android:background="@null"
+        android:scaleType="fitCenter"
         android:src="@drawable/ic_caret_up"
-        android:visibility="gone"
-        app:rippleColor="#6D353232" />
+        android:visibility="gone" />
 
 </com.saulhdev.feeder.manager.service.OverlayViewportLayout>

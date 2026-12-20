@@ -35,8 +35,8 @@ android {
         applicationId = "com.saulhdev.neofeed"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2017
-        versionName = "2.0.0-feed-refresh.1"
+        versionCode = 2018
+        versionName = "2.0.0-feed-controls.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
