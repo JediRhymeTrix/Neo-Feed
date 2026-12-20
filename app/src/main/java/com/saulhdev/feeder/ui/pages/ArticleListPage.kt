@@ -79,7 +79,7 @@ import androidx.compose.ui.unit.dp
 import com.saulhdev.feeder.NeoApp
 import com.saulhdev.feeder.R
 import com.saulhdev.feeder.data.content.FeedPreferences
-import com.saulhdev.feeder.manager.localrss.SyncRestClient
+import com.saulhdev.feeder.ui.widgets.FeedRefresh
 import com.saulhdev.feeder.ui.components.ArticleItem
 import com.saulhdev.feeder.ui.components.BookmarkItem
 import com.saulhdev.feeder.ui.components.BottomSheet
@@ -111,11 +111,11 @@ import org.koin.compose.koinInject
 @Composable
 fun ArticleListPage(
     prefs: FeedPreferences = koinInject(),
-    syncClient: SyncRestClient = koinInject(),
     viewModel: ArticleListViewModel = koinNeoViewModel(),
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val refresh = koinInject<FeedRefresh>()
     val filtersPageState =
         rememberBottomSheetState(
             initialValue = SheetValue.Hidden,
@@ -152,7 +152,10 @@ fun ArticleListPage(
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
     val displayTitle by prefs.feedTitle.getState()
     val frosted = LocalFrostedFeed.current
-    val showFAB by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex > 4 } }
+    val bar = scrollBehavior.state
+    val showFAB by remember(listState, bar) {
+        derivedStateOf { listState.canScrollBackward || bar.heightOffset < 0f }
+    }
 
     NavigableListDetailPaneScaffold(
         navigator = paneNavigator,
@@ -213,23 +216,7 @@ fun ArticleListPage(
                                 }
 
                                 OverflowMenu {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(text = stringResource(id = R.string.action_reload))
-                                        },
-                                        onClick = {
-                                            hideMenu()
-                                            scope.launch {
-                                                syncClient.syncAllFeeds()
-                                            }
-                                        },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = Phosphor.ArrowCounterClockwise,
-                                                contentDescription = null,
-                                            )
-                                        },
-                                    )
+                                    FeedReloadItem(refresh) { hideMenu() }
                                     HorizontalDivider()
 
                                     DropdownMenuItem(
@@ -259,20 +246,7 @@ fun ArticleListPage(
                             enter = fadeIn(),
                             exit = fadeOut(),
                         ) {
-                            FloatingActionButton(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                onClick = {
-                                    scope.launch {
-                                        listState.animateScrollToItem(0)
-                                    }
-                                },
-                            ) {
-                                Icon(
-                                    imageVector = Phosphor.CaretUp,
-                                    contentDescription = null,
-                                )
-                            }
+                            FeedStartButton(listState, bar)
                         }
                     },
                 ) { paddingValues ->
@@ -329,9 +303,7 @@ fun ArticleListPage(
                             else ->
                                 PullToRefreshLazyColumn(
                                     isRefreshing = state.isSyncing,
-                                    onRefresh = {
-                                        syncClient.syncAllFeeds()
-                                    },
+                                    onRefresh = { refresh.request() },
                                     listState = listState,
                                     content = {
                                         item(key = "header_local_doodle") { DailyDoodle() }
@@ -408,4 +380,38 @@ fun ArticleListPage(
             }
         },
     )
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+internal fun returnToFeedStart(
+    list: androidx.compose.foundation.lazy.LazyListState,
+    bar: androidx.compose.material3.TopAppBarState,
+) {
+    // A request cancels an ongoing scroll and wins over key anchoring on the next measure.
+    list.requestScrollToItem(0, 0)
+    bar.heightOffset = 0f
+    bar.contentOffset = 0f
+}
+
+@Composable
+internal fun FeedReloadItem(refresh: FeedRefresh, dismiss: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(stringResource(R.string.action_reload)) },
+        onClick = { dismiss(); refresh.request() },
+        leadingIcon = { Icon(Phosphor.ArrowCounterClockwise, contentDescription = null) },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun FeedStartButton(
+    list: androidx.compose.foundation.lazy.LazyListState, bar: androidx.compose.material3.TopAppBarState,
+) {
+    FloatingActionButton(
+        containerColor = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        onClick = { returnToFeedStart(list, bar) },
+    ) {
+        Icon(Phosphor.CaretUp, contentDescription = stringResource(R.string.back_to_top))
+    }
 }

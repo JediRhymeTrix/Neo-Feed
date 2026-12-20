@@ -23,7 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 class SyncRestClient() {
-    suspend fun syncAllFeeds() = withContext(Dispatchers.IO) {
-        requestFeedSync(feedId = ID_ALL, forceNetwork = true)
+    suspend fun syncAllFeeds(keepRunning: Boolean = false) = withContext(Dispatchers.IO) {
+        requestFeedSync(feedId = ID_ALL, forceNetwork = true, keepRunning = keepRunning)
     }
 }

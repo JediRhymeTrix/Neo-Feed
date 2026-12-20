@@ -43,6 +43,8 @@ import com.saulhdev.feeder.data.entity.NeoTheme
 import com.saulhdev.feeder.data.weather.WeatherRepository
 import com.saulhdev.feeder.data.weather.WeatherState
 import com.saulhdev.feeder.manager.localrss.SyncRestClient
+import com.saulhdev.feeder.ui.widgets.FeedRefresh
+import androidx.core.view.doOnNextLayout
 import com.saulhdev.feeder.ui.feed.FeedAdapter
 import com.saulhdev.feeder.ui.navigation.Routes
 import com.saulhdev.feeder.ui.theme.CardTheme
@@ -128,6 +130,8 @@ class OverlayView internal constructor(
     private var visibleArticlePositions = IntArray(1)
     private var pendingScroll: OverlayFeedPosition? = null
     private var pendingCollapsedHeader = false
+    private var returningToStart = false
+    private val refresh: FeedRefresh by inject()
     private var pendingMicroScrollDp: List<Float> = emptyList()
     private var safeEdges = OverlayEdges()
     private var featureBounds = emptyList<OverlayObstruction>()
@@ -181,7 +185,10 @@ class OverlayView internal constructor(
         updateTheme()
         initMicroTiles()
         mainScope.launch {
-            combine(prefs.showLocalDoodle.get(), prefs.widgetDoodleDensity.get(), ::Pair).collect { settings ->
+            combine(prefs.showLocalDoodle.get(), prefs.widgetDoodleDensity.get(), refresh.today) { show, mode, _ ->
+                show to mode
+            }.collect { settings ->
+                currentArtwork = null
                 artworkSettings = settings
                 drawDailyArtwork()
             }
@@ -466,7 +473,7 @@ class OverlayView internal constructor(
                 prefs.widgetSymbols.get(), prefs.widgetTeams.get(), city) { stocks, sports, symbols, teams, chosenCity ->
                 MicroOptions(stocks, sports, symbols, teams, chosenCity)
             }
-            combine(options, prefs.stockDataProvider.get(), microModel.keyVersion) { config, provider, _ ->
+            combine(options, prefs.stockDataProvider.get(), microModel.snapshotVersion) { config, provider, _ ->
                 config.copy(provider = provider)
             }.collectLatest { c ->
                 microTiles = microModel.preview(c.stocks, c.sports, c.symbols, c.teams, c.city, c.provider)
@@ -602,7 +609,8 @@ class OverlayView internal constructor(
             if (grid.spanCount != spec.columns) grid.spanCount = spec.columns
             adapter.setViewport(spec.imageHeightDp)
             viewport = spec
-            if (pendingScroll == null) previous?.let(::restorePosition)
+            if (returningToStart) grid.scrollToPositionWithOffset(0, 0)
+            else if (pendingScroll == null) previous?.let(::restorePosition)
         }
         if (trackerLayout() != lastTrackerLayout) drawMicroTiles()
         val weatherBounds = Triple(widthDp, heightDp, fontScale)
@@ -652,7 +660,13 @@ class OverlayView internal constructor(
     }
 
     private fun renderArticles(items: List<FeedItem>) {
+        val anchor = if (!returningToStart && pendingScroll == null && recyclerView.canScrollVertically(-1))
+            capturePosition() else null
         adapter.replace(items)
+        // A refresh can prepend articles. Keep the same story and pixel offset, without
+        // re-anchoring ordinary sync-status emissions or overriding a user jump.
+        if (anchor != null && anchor.articleId != null && adapter.articleIdAt(anchor.index) != anchor.articleId &&
+            adapter.articlePosition(anchor.articleId) >= 0) restorePosition(anchor)
         val target = pendingScroll
         if (target != null && items.isNotEmpty()) {
             pendingScroll = null
@@ -681,30 +695,16 @@ class OverlayView internal constructor(
     override fun onWindowClosing() {
         if (!::grid.isInitialized) return
         val launcher = packageName ?: return
-        val scroll = pendingScroll ?: capturePosition()
+        val scroll = if (returningToStart) null else pendingScroll ?: capturePosition()
         val appBar = rootView.findViewById<AppBarLayout>(R.id.app_bar)
         val microScroll = pendingMicroScrollDp.ifEmpty { microScrollRows().map { dp(it.scrollX) } }
         saveFeedSession(launcher, OverlayFeedSession(
-            bookmarkVisible, scroll, pendingCollapsedHeader || appBar.top < 0, microScroll,
+            bookmarkVisible, scroll, !returningToStart && (pendingCollapsedHeader || appBar.top < 0), microScroll,
         ))
     }
 
     private fun initRecyclerView() {
         val recyclerView = rootView.findViewById<RecyclerView>(R.id.recycler)
-        val buttonReturnToTop =
-            rootView.findViewById<FloatingActionButton>(R.id.button_return_to_top).apply {
-                visibility = View.GONE
-                setOnClickListener {
-                    visibility = View.GONE
-                    recyclerView.smoothScrollToPosition(0)
-                }
-            }
-
-        rootView.findViewById<SwipeRefreshLayout>(R.id.swipe_to_refresh).setOnRefreshListener {
-            rootView.findViewById<RecyclerView>(R.id.recycler).recycledViewPool.clear()
-            refreshNotifications()
-        }
-
         adapter = FeedAdapter()
         // Independent spans let short, text-only stories keep their actual height.
         grid = StaggeredGridLayoutManager(1, StaggeredGridLayoutManager.VERTICAL)
@@ -716,14 +716,13 @@ class OverlayView internal constructor(
             isSaveEnabled = false
         }
 
-        recyclerView.addOnScrollListener(
-            object : RecyclerView.OnScrollListener() {
-                override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                    super.onScrolled(recyclerView, dx, dy)
-                    buttonReturnToTop.visibility = if (firstVisibleArticle() >= 5) View.VISIBLE else View.GONE
-                }
-            }
-        )
+        bindOverlayControls(rootView, grid, refresh, mainScope,
+            syncing = { !bookmarkVisible && viewModel.articleListState.value.isSyncing },
+            returning = { active ->
+                pendingScroll = null
+                pendingCollapsedHeader = false
+                returningToStart = active
+            })
     }
 
     private fun updateToggleColor(button: MaterialButton, isChecked: Boolean) {
@@ -774,28 +773,25 @@ class OverlayView internal constructor(
 
     private fun openMenu(view: View) {
         val popup = DialogMenu(view)
-        popup.show(createMenuList()) {
+        popup.show(overlayMenuItems()) {
             popup.dismiss()
-            when (it.id) {
-                "config" -> {
-                    mainScope.launch {
-                        view.context.safeStartActivity(
-                            MainActivity.navigateIntent(
-                                view.context,
-                                "${Routes.MAIN}/1",
+            handleOverlayAction(it, refresh) { action ->
+                when (action) {
+                    "config" -> {
+                        mainScope.launch {
+                            view.context.safeStartActivity(
+                                MainActivity.navigateIntent(
+                                    view.context,
+                                    "${Routes.MAIN}/1",
+                                )
                             )
-                        )
+                        }
                     }
-                }
 
-                "reload" -> {
-                    rootView.findViewById<RecyclerView>(R.id.recycler).recycledViewPool.clear()
-                    refreshNotifications()
-                }
-
-                "restart" -> {
-                    val application: NeoApp by inject(NeoApp::class.java)
-                    application.restart(false)
+                    "restart" -> {
+                        val application: NeoApp by inject(NeoApp::class.java)
+                        application.restart(false)
+                    }
                 }
             }
         }
@@ -915,11 +911,62 @@ class OverlayView internal constructor(
         scheduleDeckExtras()
     }
 
-    private fun createMenuList(): List<MenuItem> {
-        return listOf(
-            MenuItem(R.drawable.ic_arrow_clockwise, R.string.action_reload, 0, "reload"),
-            MenuItem(R.drawable.ic_gear, R.string.title_settings, 2, "config"),
-            MenuItem(R.drawable.ic_power, R.string.action_restart, 2, "restart"),
-        )
+}
+
+internal fun overlayMenuItems() = listOf(
+    MenuItem(R.drawable.ic_arrow_clockwise, R.string.action_reload, 0, "reload"),
+    MenuItem(R.drawable.ic_gear, R.string.title_settings, 2, "config"),
+    MenuItem(R.drawable.ic_power, R.string.action_restart, 2, "restart"),
+)
+
+internal fun handleOverlayAction(item: MenuItem, refresh: FeedRefresh, other: (String) -> Unit) {
+    if (item.id == "reload") refresh.request() else other(item.id)
+}
+
+internal fun returnOverlayToStart(
+    list: RecyclerView, grid: StaggeredGridLayoutManager, header: AppBarLayout,
+) {
+    list.stopScroll()
+    list.stopNestedScroll()
+    grid.invalidateSpanAssignments()
+    grid.scrollToPositionWithOffset(0, 0)
+    header.setExpanded(true, false)
+}
+
+internal fun bindOverlayControls(
+    root: View, grid: StaggeredGridLayoutManager, refresh: FeedRefresh, scope: CoroutineScope,
+    syncing: () -> Boolean, returning: (Boolean) -> Unit,
+) {
+    val list = root.findViewById<RecyclerView>(R.id.recycler)
+    val header = root.findViewById<AppBarLayout>(R.id.app_bar)
+    val button = root.findViewById<FloatingActionButton>(R.id.button_return_to_top)
+    val swipe = root.findViewById<SwipeRefreshLayout>(R.id.swipe_to_refresh)
+    var pending = false
+    fun updateButton() {
+        val visible = !pending && (header.top < 0 || list.canScrollVertically(-1))
+        button.visibility = if (visible) View.VISIBLE else View.GONE
+    }
+    button.setOnClickListener {
+        pending = true
+        returning(true)
+        updateButton()
+        list.doOnNextLayout {
+            pending = false
+            returning(false)
+            updateButton()
+        }
+        returnOverlayToStart(list, grid, header)
+    }
+    header.addOnOffsetChangedListener(AppBarLayout.OnOffsetChangedListener { _, _ -> updateButton() })
+    list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+        override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) = updateButton()
+    })
+    swipe.setOnRefreshListener {
+        refresh.request()
+        // A coalesced gesture may never receive a sync transition.
+        scope.launch {
+            kotlinx.coroutines.delay(2_000L)
+            if (!syncing()) swipe.isRefreshing = false
+        }
     }
 }

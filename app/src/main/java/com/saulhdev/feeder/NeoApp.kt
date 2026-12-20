@@ -27,6 +27,7 @@ import com.saulhdev.feeder.manager.miniflux.MinifluxClient
 import com.saulhdev.feeder.manager.nextcloud.NextcloudNewsClient
 import com.saulhdev.feeder.manager.service.OverlayBridge
 import com.saulhdev.feeder.ui.widgets.MicroTileRepository
+import com.saulhdev.feeder.ui.widgets.feedRefresh
 import com.saulhdev.feeder.utils.AndroidResourceProvider
 import com.saulhdev.feeder.utils.ApplicationCoroutineScope
 import com.saulhdev.feeder.utils.LocationHelper
@@ -123,6 +124,7 @@ class NeoApp : MultiDexApplication(), KoinStartup {
         }
         single { applicationCoroutineScope }
         single { MicroTileRepository(this@NeoApp, get()) }
+        single { feedRefresh(get(), get(), get(), get()) }
         single<NeoApp> { this@NeoApp }
         single<OkHttpClient> {
             val cacheDir = java.io.File(cacheDir, "http_cache")

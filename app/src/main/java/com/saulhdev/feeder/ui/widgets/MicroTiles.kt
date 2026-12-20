@@ -111,11 +111,11 @@ internal fun MicroTileRow(
     val context = LocalContext.current
     val palette = MaterialTheme.colorScheme
     val frosted = LocalFrostedFeed.current
-    val keyVersion by model.keyVersion.collectAsState()
+    val snapshotVersion by model.snapshotVersion.collectAsState()
     var rows by remember(markets, sports, symbols, teams, city, provider) {
         mutableStateOf(model.preview(markets, sports, symbols, teams, city, provider))
     }
-    LaunchedEffect(markets, sports, symbols, teams, city, provider, keyVersion) {
+    LaunchedEffect(markets, sports, symbols, teams, city, provider, snapshotVersion) {
         rows = model.load(markets, sports, symbols, teams, city, provider)
     }
     val displayRows = remember(rows, sort, layout) { microTileRows(rows, sort, layout == "separate") }

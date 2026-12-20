@@ -10,6 +10,7 @@ import androidx.appcompat.view.ContextThemeWrapper
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -53,18 +54,41 @@ internal fun DailyDoodle(modifier: Modifier = Modifier, prefs: FeedPreferences =
     val doodle by prefs.showLocalDoodle.getState()
     if (!doodle) return
     val mode by prefs.widgetDoodleDensity.getState()
+    val today by koinInject<FeedRefresh>().today.collectAsState()
     val configuration = LocalConfiguration.current
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val widthDp = if (constraints.hasBoundedWidth) maxWidth.value.roundToInt() else configuration.screenWidthDp
         val density = resolveWidgetDensity(mode, widthDp, configuration.screenHeightDp, configuration.fontScale)
-        key(density) { AndroidView(factory = { localDoodleView(it, density = density) }, modifier = Modifier.fillMaxWidth()) }
+        key(density, today) { AndroidView(factory = { localDoodleView(it, density = density) }, modifier = Modifier.fillMaxWidth()) }
     }
 }
 
 private class LocalSeasonalArt(context: Context, private val density: WidgetDensity) : View(context) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val date = LocalDate.now()
-    private val colors = when (date.monthValue) {
+    private var date = LocalDate.now()
+    private var colors = palette()
+    private val rollover = object : Runnable {
+        override fun run() {
+            val now = java.time.ZonedDateTime.now()
+            date = now.toLocalDate()
+            colors = palette()
+            invalidate()
+            val tomorrow = date.plusDays(1).atStartOfDay(now.zone)
+            postDelayed(this, java.time.Duration.between(now, tomorrow).toMillis().coerceAtLeast(1000L))
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        rollover.run()
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(rollover)
+        super.onDetachedFromWindow()
+    }
+
+    private fun palette() = when (date.monthValue) {
         in 3..5 -> intArrayOf(0xff294439.toInt(), 0xffb0e487.toInt(), 0xffffacd5.toInt())
         in 6..8 -> intArrayOf(0xff174857.toInt(), 0xff85e2de.toInt(), 0xffffcb79.toInt())
         in 9..11 -> intArrayOf(0xff643a2a.toInt(), 0xffffb17a.toInt(), 0xffffe18c.toInt())

@@ -35,6 +35,13 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 
+internal fun weatherDue(now: Long, attempt: Long, success: Long, hasWeather: Boolean, manual: Boolean): Boolean {
+    // A manual gesture can skip the hour cache but never the five-minute provider cooldown.
+    val recent = maxOf(attempt, success)
+    if (recent > 0 && now - recent in 0 until 300_000L) return false
+    return manual || !hasWeather || now - success !in 0 until 3_600_000L
+}
+
 class WeatherRepository(
     private val prefs: FeedPreferences,
     private val locationHelper: LocationHelper,
@@ -48,7 +55,6 @@ class WeatherRepository(
 
     private val mutex = Mutex()
     private var lastFetchTime = 0L
-    private val cacheDurationMillis = 60 * 60 * 1000L // 1 hour
 
     private val sharedPrefs =
         prefs.context.getSharedPreferences("weather_cache_v2", Context.MODE_PRIVATE)
@@ -140,7 +146,6 @@ class WeatherRepository(
     }
 
     private var lastFetchAttemptTime = 0L
-    private val minFetchIntervalMillis = 5 * 60 * 1000L // 5 minutes retry cooldown
 
     private data class WeatherConfig(
         val enabled: Boolean,
@@ -150,7 +155,7 @@ class WeatherRepository(
         val apiKey: String
     )
 
-    fun refreshWeather(force: Boolean = false) {
+    fun refreshWeather(force: Boolean = false, manual: Boolean = false) {
         if (!prefs.weatherProvider.getValue()) {
             _weatherState.value = WeatherState.Idle
             return
@@ -162,36 +167,31 @@ class WeatherRepository(
             return
         }
 
-        val now = System.currentTimeMillis()
-        if (!force && _weatherState.value is WeatherState.Loading) {
-            return
-        }
-
-        if (!force) {
-            if (_weatherState.value is WeatherState.Success && (now - lastFetchTime < cacheDurationMillis)) {
-                return
-            }
-            if (now - lastFetchAttemptTime < minFetchIntervalMillis) {
-                return
-            }
-        }
-
         scope.launch {
             mutex.withLock {
-                val currentNow = System.currentTimeMillis()
-                if (!force) {
-                    if (_weatherState.value is WeatherState.Success && (currentNow - lastFetchTime < cacheDurationMillis)) {
-                        return@launch
-                    }
-                    if (currentNow - lastFetchAttemptTime < minFetchIntervalMillis) {
-                        return@launch
-                    }
+                if (!prefs.weatherProvider.getValue() || prefs.weatherCity.getValue().trim() != customCity) return@withLock
+                if (customCity.isEmpty() && !locationHelper.hasLocationPermission()) {
+                    _weatherState.value = WeatherState.LocationPermissionRequired
+                    return@withLock
                 }
+                val currentNow = System.currentTimeMillis()
+                val previous = if (force) null else _weatherState.value as? WeatherState.Success
+                if (!force && !weatherDue(currentNow, lastFetchAttemptTime, lastFetchTime, previous != null, manual))
+                    return@withLock
 
                 val requestProvider = prefs.weatherProvider.getValue2()
                 val requestUnit = prefs.weatherUnit.getValue()
                 val requestKey = prefs.owmWeatherApiKey.getValue()
+                if (manual && getActiveProvider() === owmWeatherProvider &&
+                    com.saulhdev.feeder.utils.Utilities.getOWMApiKey(prefs).isBlank()) return@withLock
                 lastFetchAttemptTime = currentNow
+                fun current() = prefs.weatherProvider.getValue() &&
+                    requestProvider == prefs.weatherProvider.getValue2() && requestUnit == prefs.weatherUnit.getValue() &&
+                    requestKey == prefs.owmWeatherApiKey.getValue() && customCity == prefs.weatherCity.getValue().trim() &&
+                    (customCity.isNotEmpty() || locationHelper.hasLocationPermission())
+                fun failed(message: String) {
+                    if (current()) _weatherState.value = previous ?: WeatherState.Error(message)
+                }
 
                 if (force || _weatherState.value !is WeatherState.Success) {
                     _weatherState.value = WeatherState.Loading
@@ -211,7 +211,7 @@ class WeatherRepository(
                             lon = geo.longitude
                             resolvedCityName = geo.name
                         } else {
-                            _weatherState.value = WeatherState.Error(
+                            failed(
                                 prefs.context.getString(R.string.weather_error)
                             )
                             return@withLock
@@ -223,7 +223,7 @@ class WeatherRepository(
                         }
 
                         if (!locationHelper.isLocationEnabled()) {
-                            _weatherState.value = WeatherState.Error(
+                            failed(
                                 prefs.context.getString(R.string.weather_location_disabled)
                             )
                             return@withLock
@@ -235,32 +235,30 @@ class WeatherRepository(
                             lon = resolvedLoc.longitude
                             resolvedCityName = resolvedLoc.cityName
                         } else {
-                            _weatherState.value = WeatherState.Error(
+                            failed(
                                 prefs.context.getString(R.string.weather_error)
                             )
                             return@withLock
                         }
                     }
 
+                    if (!current()) return@withLock
                     val weatherData = activeProvider.fetchWeather(
                         latitude = lat,
                         longitude = lon,
                         cityName = resolvedCityName
                     )
 
-                    if (!prefs.weatherProvider.getValue() ||
-                        requestProvider != prefs.weatherProvider.getValue2() ||
-                        requestUnit != prefs.weatherUnit.getValue() ||
-                        requestKey != prefs.owmWeatherApiKey.getValue() ||
-                        customCity != prefs.weatherCity.getValue().trim()
-                    ) return@withLock
+                    if (!current()) return@withLock
                     lastFetchTime = System.currentTimeMillis()
                     _weatherState.value = WeatherState.Success(weatherData)
                     saveCachedWeather(weatherData, lastFetchTime, customCity)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
                 } catch (e: Exception) {
                     // Exception messages from network libraries can contain a request URL.
                     Log.w("WeatherRepository", "Weather request failed: ${e.javaClass.simpleName}")
-                    _weatherState.value = WeatherState.Error(
+                    failed(
                         if (e is IllegalStateException) e.message ?: prefs.context.getString(R.string.weather_error)
                         else prefs.context.getString(R.string.weather_error)
                     )

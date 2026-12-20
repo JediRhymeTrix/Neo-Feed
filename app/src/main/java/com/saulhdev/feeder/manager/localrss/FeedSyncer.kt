@@ -111,6 +111,7 @@ fun requestFeedSync(
     feedId: Long = ID_UNSET,
     feedTag: String = "",
     forceNetwork: Boolean = false,
+    keepRunning: Boolean = false,
 ) {
     val workManager: WorkManager by inject(WorkManager::class.java)
     val prefs: FeedPreferences by inject(FeedPreferences::class.java)
@@ -138,7 +139,7 @@ fun requestFeedSync(
 
     workManager.enqueueUniqueWork(
         "feeder_sync_onetime_$feedId",
-        ExistingWorkPolicy.REPLACE,
+        if (keepRunning) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE,
         workRequest
     )
 }
