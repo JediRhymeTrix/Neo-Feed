@@ -56,6 +56,10 @@ import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaf
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -123,6 +127,10 @@ fun ArticleListPage(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val refresh = koinInject<FeedRefresh>()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, refresh) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { refresh.whileVisible() }
+    }
     val filtersPageState =
         rememberBottomSheetState(
             initialValue = SheetValue.Hidden,

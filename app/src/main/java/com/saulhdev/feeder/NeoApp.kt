@@ -104,7 +104,7 @@ class NeoApp : MultiDexApplication(), KoinStartup {
         single { NwsWeatherProvider() }
         single { OWMWeatherProvider() }
         single { LocationHelper(this@NeoApp) }
-        singleOf(::WeatherRepository)
+        single { WeatherRepository(get(), get(), get(), get(), get()) }
     }
 
     private val coreModule = module {

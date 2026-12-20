@@ -19,7 +19,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.saulhdev.feeder.R
 import com.saulhdev.feeder.data.content.FeedPreferences
-import java.time.LocalDate
+import java.time.ZonedDateTime
 import kotlin.math.roundToInt
 import org.koin.compose.koinInject
 
@@ -27,11 +27,12 @@ internal fun localDoodleView(
     context: Context,
     expanded: Boolean = false,
     density: WidgetDensity = WidgetDensity.BALANCED,
+    now: () -> ZonedDateTime = { ZonedDateTime.now() },
 ): View {
     fun dp(n: Int) = (n * context.resources.displayMetrics.density).roundToInt()
     return FrameLayout(context).apply {
         setPadding(dp(8), dp(4), dp(8), dp(4))
-        val artwork = LocalSeasonalArt(context, if (expanded) WidgetDensity.RICH else density).apply {
+        val artwork = LocalSeasonalArt(context, if (expanded) WidgetDensity.RICH else density, now).apply {
             contentDescription = context.getString(R.string.daily_artwork_description)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
         }
@@ -41,7 +42,7 @@ internal fun localDoodleView(
         addView(artwork, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(artHeight)))
         if (!expanded) artwork.setOnClickListener { anchor ->
             val themed = ContextThemeWrapper(context, R.style.AppTheme)
-            val largerArt = localDoodleView(themed, expanded = true)
+            val largerArt = localDoodleView(themed, expanded = true, now = now)
             val dialog = MaterialAlertDialogBuilder(themed).setView(largerArt).create()
             largerArt.setOnClickListener { dialog.dismiss() }
             showWidgetDialog(context, anchor, dialog)
@@ -54,22 +55,25 @@ internal fun DailyDoodle(modifier: Modifier = Modifier, prefs: FeedPreferences =
     val doodle by prefs.showLocalDoodle.getState()
     if (!doodle) return
     val mode by prefs.widgetDoodleDensity.getState()
-    val today by koinInject<FeedRefresh>().today.collectAsState()
+    val refresh = koinInject<FeedRefresh>()
+    val today by refresh.today.collectAsState()
     val configuration = LocalConfiguration.current
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val widthDp = if (constraints.hasBoundedWidth) maxWidth.value.roundToInt() else configuration.screenWidthDp
         val density = resolveWidgetDensity(mode, widthDp, configuration.screenHeightDp, configuration.fontScale)
-        key(density, today) { AndroidView(factory = { localDoodleView(it, density = density) }, modifier = Modifier.fillMaxWidth()) }
+        key(density, today) { AndroidView(factory = { localDoodleView(it, density = density, now = refresh.now) }, modifier = Modifier.fillMaxWidth()) }
     }
 }
 
-private class LocalSeasonalArt(context: Context, private val density: WidgetDensity) : View(context) {
+private class LocalSeasonalArt(
+    context: Context, private val density: WidgetDensity, private val clock: () -> ZonedDateTime,
+) : View(context) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    private var date = LocalDate.now()
+    private var date = clock().toLocalDate()
     private var colors = palette()
     private val rollover = object : Runnable {
         override fun run() {
-            val now = java.time.ZonedDateTime.now()
+            val now = clock()
             date = now.toLocalDate()
             colors = palette()
             invalidate()

@@ -24,6 +24,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -34,7 +35,10 @@ internal fun trackerDue(now: Long, retryAt: Long, succeeded: Boolean, manual: Bo
     now >= retryAt || (manual && succeeded && now >= retryAt - ttl + 60_000L)
 
 @Suppress("DEPRECATION")
-internal class MicroTileRepository(context: Context, client: OkHttpClient) {
+internal class MicroTileRepository(
+    context: Context, client: OkHttpClient,
+    private val readKey: ((String) -> String?)? = null,
+) {
     private val secretPrefs by lazy {
         val master = MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
         EncryptedSharedPreferences.create(
@@ -52,7 +56,10 @@ internal class MicroTileRepository(context: Context, client: OkHttpClient) {
         STOCK_PROVIDER_FINNHUB to StockCreditBudget(minuteLimit = 60, rollingDayLimit = Int.MAX_VALUE),
         STOCK_PROVIDER_TWELVE_DATA to StockCreditBudget(),
     )
-    private val mutex = Mutex()
+    private val stocksMutex = Mutex()
+    private val sportsMutex = Mutex()
+    private val keys = MutableStateFlow(0)
+    val keyVersion = keys.asStateFlow()
     private data class Cache(val key: String, val at: Long, val values: List<MicroTile>, val succeeded: Boolean) {
         val ttl get() = if (succeeded) SPORTS_CACHE_MILLIS else STOCK_CACHE_MILLIS
     }
@@ -70,7 +77,7 @@ internal class MicroTileRepository(context: Context, client: OkHttpClient) {
             val source = stockProviderId(provider)
             val key = raw.trim()
             if (key.isNotEmpty() && !isStockProviderKey(source, key)) return@withContext false
-            mutex.withLock {
+            stocksMutex.withLock {
                 try {
                     val stored = secretPrefs.getString(source, null)
                     if (stored == key.ifEmpty { null }) return@withLock true
@@ -79,13 +86,23 @@ internal class MicroTileRepository(context: Context, client: OkHttpClient) {
                     if (!editor.commit()) return@withLock false
                     stockCache = stockCache + (source to StockCache(hasKey = key.isNotEmpty()))
                     stockCooldownUntil.remove(source)
-                    version.value += 1
+                    keys.update { it + 1 }
+                    version.update { it + 1 }
                     true
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) { false }
             }
         }
+
+    internal fun nextCheck(stocks: Boolean, symbols: String, provider: String): Long {
+        val deadline = if (stocks) {
+            val entries = stockCache[stockProviderId(provider)]?.entries
+            symbolList(symbols).mapNotNull { entries?.get(it)?.retryAt }.minOrNull()
+        } else cachedSports?.let { it.at + it.ttl }
+        val remaining = deadline?.minus(SystemClock.elapsedRealtime()) ?: return STOCK_CACHE_MILLIS
+        return if (remaining > 0) remaining else STOCK_CACHE_MILLIS
+    }
 
     fun preview(
         markets: Boolean, sports: Boolean, rawSymbols: String, rawTeams: String, city: String,
@@ -105,25 +122,32 @@ internal class MicroTileRepository(context: Context, client: OkHttpClient) {
         stillEnabled: () -> EnabledWidgets = { EnabledWidgets(false, markets, sports) },
     ): List<MicroTile> =
         withContext(Dispatchers.IO) {
-            mutex.withLock {
-                val now = SystemClock.elapsedRealtime()
-                val enabled = stillEnabled()
-                val syms = symbolList(rawSymbols)
-                val teams = teamList(rawTeams, city)
-                val sportsKey = teams.joinToString(",")
-                coroutineScope {
-                    val m = async {
-                        if (markets && enabled.stocks) loadStocks(syms, stockProviderId(provider), manual) else emptyList()
+            coroutineScope {
+                val m = async {
+                    if (!markets) return@async emptyList()
+                    stocksMutex.withLock {
+                        if (!stillEnabled().stocks) return@withLock emptyList()
+                        val before = stockCache
+                        val rows = loadStocks(symbolList(rawSymbols), stockProviderId(provider), manual)
+                        if (before != stockCache) version.update { it + 1 }
+                        rows
                     }
-                    val s = async {
-                        if (!sports || !enabled.sports) return@async emptyList()
+                }
+                val s = async {
+                    if (!sports) return@async emptyList()
+                    sportsMutex.withLock {
+                        if (!stillEnabled().sports) return@withLock emptyList()
+                        val now = SystemClock.elapsedRealtime()
+                        val teams = teamList(rawTeams, city)
+                        val sportsKey = teams.joinToString(",")
                         val previous = cachedSports?.takeIf { it.key == sportsKey }
                         if (previous != null && !trackerDue(now, previous.at + previous.ttl,
-                                previous.succeeded, manual, previous.ttl)) return@async previous.values
+                                previous.succeeded, manual, previous.ttl)) return@withLock previous.values
                         val results = attempt { nfl.games(teams.toSet()) }
+                        if (!stillEnabled().sports) return@withLock emptyList()
                         if (results == null && previous != null) {
                             cachedSports = previous.copy(at = SystemClock.elapsedRealtime(), succeeded = false)
-                            return@async previous.values
+                            return@withLock previous.values
                         }
                         val rows = results?.let { r ->
                             (r.upcoming.take(3) + r.recent.take(3)).map { g ->
@@ -136,20 +160,17 @@ internal class MicroTileRepository(context: Context, client: OkHttpClient) {
                             teams.map { scheduleTile(it, true) }
                         }
                         cachedSports = Cache(sportsKey, SystemClock.elapsedRealtime(), rows, results != null)
+                        version.update { it + 1 }
                         rows
                     }
-                    val loaded = m.await() + s.await()
-                    // Both hosts re-read the shared, now warm caches under this same mutex.
-                    if (manual) version.value += 1
-                    loaded
                 }
+                m.await() + s.await()
             }
         }
 
-    // Called under the same process-global repository mutex in both view surfaces.
     private suspend fun loadStocks(symbols: List<String>, source: String, manual: Boolean): List<MicroTile> {
         // These identifiers intentionally match each provider's independent encrypted legacy slot.
-        val token = runCatching { secretPrefs.getString(source, null) }
+        val token = runCatching { if (readKey != null) readKey.invoke(source) else secretPrefs.getString(source, null) }
             .getOrNull()?.takeIf { isStockProviderKey(source, it) }
         val now = SystemClock.elapsedRealtime()
         if (token == null) {
@@ -218,8 +239,8 @@ internal class MicroTileRepository(context: Context, client: OkHttpClient) {
     )
 
     companion object {
-        private const val SPORTS_CACHE_MILLIS = 60L * 60_000L
-        private const val STOCK_CACHE_MILLIS = 15L * 60_000L
+        internal const val SPORTS_CACHE_MILLIS = 60L * 60_000L
+        internal const val STOCK_CACHE_MILLIS = 15L * 60_000L
         private const val STOCK_STALE_MILLIS = 48L * 60L * 60_000L
         private const val MAX_STOCK_CACHE_SYMBOLS = 64
         private const val NFL_URL = "https://www.nfl.com/schedules/"

@@ -1,0 +1,246 @@
+package com.saulhdev.feeder.ui.widgets
+
+import android.app.Application
+import android.content.Context
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Column
+import androidx.recyclerview.widget.StaggeredGridLayoutManager
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+import com.saulhdev.feeder.ui.components.PullToRefreshLazyColumn
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.core.view.allViews
+import androidx.core.view.drawToBitmap
+import com.saulhdev.feeder.R
+import com.saulhdev.feeder.data.content.FeedPreferences
+import com.saulhdev.feeder.data.weather.*
+import com.saulhdev.feeder.manager.service.*
+import com.saulhdev.feeder.ui.pages.FeedReloadItem
+import com.saulhdev.feeder.ui.weather.*
+import com.saulhdev.feeder.utils.LocationHelper
+import java.time.Duration
+import java.time.ZonedDateTime
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.koin.core.context.startKoin
+import org.koin.core.context.stopKoin
+import org.koin.dsl.module
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowSystemClock
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class, qualifiers = "w600dp-h1100dp-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class WidgetRefreshIntegrationTest {
+    @get:Rule val compose = createEmptyComposeRule()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    @After fun cleanup() {
+        scope.cancel()
+        stopKoin()
+    }
+
+    @Test fun enabledCardsReceiveNewSnapshotsFromEitherHost() {
+        val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+        activity.setTheme(R.style.AppTheme)
+        val context = activity.applicationContext
+        var now = ZonedDateTime.parse("2026-02-28T23:59:00Z")
+        val delayed = java.util.concurrent.CountDownLatch(1)
+        val forecasts = AtomicInteger()
+        val quotes = AtomicInteger()
+        val schedules = AtomicInteger()
+        val articles = AtomicInteger()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            var code = 200
+            val body = when (request.url.host) {
+                "geocoding-api.open-meteo.com" ->
+                    """{"results":[{"name":"${request.url.queryParameter("name")}","latitude":39.74,"longitude":-104.99}]}"""
+                "api.open-meteo.com" -> {
+                    val n = forecasts.incrementAndGet()
+                    if (n == 4) code = 503
+                    if (n == 6) delayed.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                    """{"current":{"temperature_2m":${10 + n},"weather_code":1}}"""
+                }
+                "finnhub.io" -> {
+                    val n = quotes.incrementAndGet()
+                    if (n == 3) code = 429
+                    """{"c":${700 + n},"t":1700000000}"""
+                }
+                "github.com" -> {
+                    val n = schedules.incrementAndGet()
+                    if (n == 4) code = 503
+                    val away = listOf("BUF", "DAL", "KC", "MIA", "LAR", "SEA", "DET")[n - 1]
+                    "game_id,gameday,gametime,away_team,home_team,away_score,home_score\n" +
+                        "g1,2099-01-10,16:25,$away,DEN,,\n"
+                }
+                else -> error("Unexpected provider")
+            }
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                .code(code).message("fixture").body(body.toResponseBody()).build()
+        }.build()
+        val koin = startKoin {
+            modules(FeedPreferences.prefsModule, module {
+                single<Context> { context }
+                single { client }
+            })
+        }.koin
+        val prefs = koin.get<FeedPreferences>()
+        prefs.weatherCity.setValue("Denver")
+        prefs.showSportsTiles.setValue(true)
+        prefs.showStockTiles.setValue(true)
+        prefs.widgetTeams.setValue("DEN")
+        prefs.widgetSymbols.setValue("MSFT")
+        prefs.showLocalDoodle.setValue(true)
+        assertTrue(prefs.weatherProvider.getValue())
+        val weather = WeatherRepository(prefs, LocationHelper(context), OpenMeteoProvider(),
+            OWMWeatherProvider(), NwsWeatherProvider()) { now.toInstant().toEpochMilli() }
+        val model = MicroTileRepository(context, client) { "fixture" }
+        val refresh = widgetRefresh(prefs, weather, model, { now }) { articles.incrementAndGet() }
+        koin.loadModules(listOf(module { single { refresh } }))
+        val overlay = activity.layoutInflater.inflate(R.layout.overlay_layout, null) as ViewGroup
+        val card = overlay.findViewById<FrameLayout>(R.id.weather_card)
+        val renderer = OverlayWeatherCard(card, {}, {}, {})
+        val palette = lightColorScheme()
+        val trackers = overlay.findViewById<LinearLayout>(R.id.overlay_micro_tiles)
+        overlayWeather(prefs, weather).onEach {
+            renderer.bind(it.enabled, it.permissionDismissed, it.state, palette,
+                weatherBaseline(it.densityMode, 540, 1f), 540, 1f)
+        }.launchIn(scope)
+        overlayTiles(prefs, weather, model).onEach {
+            renderOverlayTiles(activity, trackers, it, -1, palette, 0xff000000.toInt(), 0xff444444.toInt())
+        }.launchIn(scope)
+        val art = overlay.findViewById<LinearLayout>(R.id.overlay_daily_doodle)
+        refresh.today.onEach {
+            art.removeAllViews()
+            art.addView(localDoodleView(activity, now = refresh.now))
+        }.launchIn(scope)
+        val grid = StaggeredGridLayoutManager(1, StaggeredGridLayoutManager.VERTICAL)
+        bindOverlayControls(overlay, grid, refresh, scope, { false }, {})
+        val root = activity.window.decorView as ViewGroup
+        activity.setContent {
+            MaterialTheme {
+                Column {
+                    FeedReloadItem(refresh) {}
+                    PullToRefreshLazyColumn(onRefresh = { refresh.request() }, content = {
+                        item { DailyDoodle(prefs = prefs) }
+                        item { WeatherWidget(prefs = prefs, weatherRepo = weather) }
+                        item { MicroTileRow(prefs, model, weather) }
+                    })
+                }
+            }
+        }
+        fun ViewGroup.has(label: String) = allViews.filterIsInstance<TextView>().any { label in it.text }
+        fun awaitUi(predicate: () -> Boolean) {
+            compose.waitUntil(10_000) {
+                compose.waitForIdle()
+                predicate()
+            }
+        }
+        fun rendered(temp: Int, price: Int, away: String) {
+            try {
+                awaitUi {
+                    root.has("$temp°C") && card.has("$temp°C") && trackers.has("$price") && trackers.has(away)
+                }
+            } catch (error: ComposeTimeoutException) {
+                fun ViewGroup.labels() = allViews.filterIsInstance<TextView>().map { it.text }.toList()
+                fail("Expected $temp/$price/$away, got ${root.labels()} ${card.labels()} ${trackers.labels()}, calls $forecasts/$quotes/$schedules")
+            }
+            compose.onNode(hasText("$price", substring = true) and hasClickAction()).assertIsDisplayed()
+            compose.onNode(hasText(away, substring = true) and hasClickAction()).assertIsDisplayed()
+        }
+        fun artwork(host: ViewGroup) = compose.runOnIdle {
+            val v = host.allViews.first { it.contentDescription == activity.getString(R.string.daily_artwork_description) }
+            v.layout(0, 0, 300, 80)
+            v.drawToBitmap().getPixel(150, 5)
+        }
+        fun advance(minutes: Long) {
+            now = now.plusMinutes(minutes)
+            ShadowSystemClock.advanceBy(Duration.ofMinutes(minutes))
+        }
+        fun overlayReload() = handleOverlayAction(overlayMenuItems().first(), refresh) { fail(it) }
+        fun appReload() = compose.onNodeWithText(activity.getString(R.string.action_reload)).performClick()
+        val app = scope.launch { refresh.whileVisible() }
+        val panel = scope.launch { refresh.whileVisible() }
+        rendered(11, 701, "BUF")
+        val oldApp = artwork(root)
+        val oldOverlay = artwork(art)
+        advance(2)
+        appReload()
+        overlayReload()
+        rendered(12, 702, "DAL")
+        assertNotEquals(oldApp, artwork(root))
+        assertNotEquals(oldOverlay, artwork(art))
+        assertEquals(1, articles.get())
+        advance(6)
+        overlayReload()
+        rendered(13, 702, "KC")
+        compose.waitUntil(5000) { quotes.get() == 3 }
+        advance(16)
+        appReload()
+        rendered(13, 704, "KC")
+        compose.waitUntil(5000) { forecasts.get() == 4 && schedules.get() == 4 }
+        app.cancel()
+        panel.cancel()
+        advance(1)
+        overlayReload()
+        compose.waitUntil(5000) { articles.get() == 4 }
+        rendered(13, 705, "KC")
+        assertEquals(4, forecasts.get())
+        assertEquals(4, schedules.get())
+        advance(61)
+        scope.launch { refresh.whileVisible() }
+        rendered(15, 706, "LAR")
+        assertEquals(4, articles.get())
+        // A changed location must supersede an in-flight response and its cache metadata.
+        advance(6)
+        val old = weather.refreshWeather(manual = true)
+        compose.waitUntil(5000) { forecasts.get() == 6 }
+        prefs.weatherCity.setValue("Seattle")
+        delayed.countDown()
+        runBlocking { old.join() }
+        awaitUi { card.has("Seattle") && root.has("17°C") }
+        val disk = context.getSharedPreferences("weather_cache_v2", Context.MODE_PRIVATE)
+        assertEquals("Seattle", disk.getString("cached_city", null))
+        assertTrue(disk.getString("cached_weather", "")!!.contains("Seattle"))
+        advance(6)
+        compose.onNode(hasScrollToIndexAction()).performTouchInput { swipeDown() }
+        rendered(18, 707, "SEA")
+        advance(6)
+        val swipe = overlay.findViewById<SwipeRefreshLayout>(R.id.swipe_to_refresh)
+        val listener = SwipeRefreshLayout::class.java.getDeclaredField("mListener").apply { isAccessible = true }
+        (listener.get(swipe) as SwipeRefreshLayout.OnRefreshListener).onRefresh()
+        rendered(19, 708, "DET")
+        compose.waitUntil(5000) { articles.get() == 6 }
+
+        // A warm process restart must render the matching snapshot without another request.
+        advance(2)
+        val restored = WeatherRepository(prefs, LocationHelper(context), OpenMeteoProvider(),
+            OWMWeatherProvider(), NwsWeatherProvider()) { now.toInstant().toEpochMilli() }
+        runBlocking { restored.refreshWeather().join() }
+        assertEquals(19.0, (restored.weatherState.value as WeatherState.Success).weather.temperature, 0.0)
+        assertEquals(9, forecasts.get())
+        activity.finish()
+    }
+}

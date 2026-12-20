@@ -56,7 +56,7 @@ internal class NflverseSchedule(private val client: OkHttpClient) {
     suspend fun games(teams: Set<String>): NflGames = withContext(Dispatchers.IO) {
         val request = Request.Builder().url(
             "https://github.com/nflverse/nflverse-data/releases/download/schedules/games.csv.gz"
-        ).build()
+        ).cacheControl(okhttp3.CacheControl.FORCE_NETWORK).build()
         val call = client.newCall(request)
         call.timeout().timeout(18, TimeUnit.SECONDS)
         call.execute().use { response ->

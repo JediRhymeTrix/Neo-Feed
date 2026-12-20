@@ -33,7 +33,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
@@ -112,11 +111,8 @@ internal fun MicroTileRow(
     val palette = MaterialTheme.colorScheme
     val frosted = LocalFrostedFeed.current
     val snapshotVersion by model.snapshotVersion.collectAsState()
-    var rows by remember(markets, sports, symbols, teams, city, provider) {
-        mutableStateOf(model.preview(markets, sports, symbols, teams, city, provider))
-    }
-    LaunchedEffect(markets, sports, symbols, teams, city, provider, snapshotVersion) {
-        rows = model.load(markets, sports, symbols, teams, city, provider)
+    val rows = remember(markets, sports, symbols, teams, city, provider, snapshotVersion) {
+        model.preview(markets, sports, symbols, teams, city, provider)
     }
     val displayRows = remember(rows, sort, layout) { microTileRows(rows, sort, layout == "separate") }
     if (onWideTiles != null) {

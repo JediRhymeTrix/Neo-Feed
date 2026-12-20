@@ -29,7 +29,9 @@ abstract class WeatherProvider {
     open val isEnabled: Boolean = true
     val prefs: FeedPreferences by inject(FeedPreferences::class.java)
 
-    val client: OkHttpClient by inject(OkHttpClient::class.java)
+    private val sharedClient: OkHttpClient by inject(OkHttpClient::class.java)
+    // WeatherRepository owns the TTL. Never satisfy an eligible fetch from the article HTTP cache.
+    val client: OkHttpClient by lazy { sharedClient.newBuilder().cache(null).build() }
 
     abstract suspend fun fetchWeather(
         latitude: Double,

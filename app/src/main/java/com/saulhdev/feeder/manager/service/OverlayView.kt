@@ -32,6 +32,7 @@ import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.google.android.libraries.gsa.d.a.OverlayController
+import com.google.android.libraries.gsa.d.a.PanelState
 import com.google.android.material.appbar.AppBarLayout
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
@@ -87,8 +88,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import org.koin.core.component.KoinComponent
@@ -234,7 +235,7 @@ class OverlayView internal constructor(
         if (currentArtwork == density) return
         currentArtwork = density
         host.removeAllViews()
-        if (density != null) host.addView(localDoodleView(this, density = density))
+        if (density != null) host.addView(localDoodleView(this, density = density, now = refresh.now))
     }
 
     override fun closePanelIfNeeded(flags: Int) {
@@ -263,8 +264,30 @@ class OverlayView internal constructor(
             pendingCloseOnResume = false
             closePanelIfNeeded(1)
         }
-        if (prefs.weatherProvider.getValue()) {
-            weatherRepo.refreshWeather(force = false)
+        resumed = true
+        updateWidgetVisibility()
+    }
+
+    private var resumed = false
+    private var visibleWidgets: Job? = null
+
+    override fun onPause() {
+        resumed = false
+        updateWidgetVisibility()
+        super.onPause()
+    }
+
+    override fun setState(newState: PanelState) {
+        super.setState(newState)
+        updateWidgetVisibility()
+    }
+
+    private fun updateWidgetVisibility() {
+        if (!resumed || !isOpen) {
+            visibleWidgets?.cancel()
+            visibleWidgets = null
+        } else if (visibleWidgets?.isActive != true) {
+            visibleWidgets = mainScope.launch { refresh.whileVisible() }
         }
     }
 
@@ -448,11 +471,6 @@ class OverlayView internal constructor(
         scheduleDeckExtras()
     }
 
-    private data class MicroOptions(
-        val stocks: Boolean, val sports: Boolean, val symbols: String, val teams: String, val city: String,
-        val provider: String = "finnhub",
-    )
-
     private fun initMicroTiles() {
         mainScope.launch {
             combine(prefs.widgetStockDensity.get(), prefs.widgetSportsDensity.get(), ::Pair).collect { (stocks, sports) ->
@@ -469,22 +487,9 @@ class OverlayView internal constructor(
             }
         }
         mainScope.launch {
-            val city = combine(prefs.weatherCity.get(), weatherRepo.weatherState) { configured, weather ->
-                configured.ifBlank { (weather as? WeatherState.Success)?.weather?.cityName.orEmpty() }
-            }
-            val options = combine(prefs.showStockTiles.get(), prefs.showSportsTiles.get(),
-                prefs.widgetSymbols.get(), prefs.widgetTeams.get(), city) { stocks, sports, symbols, teams, chosenCity ->
-                MicroOptions(stocks, sports, symbols, teams, chosenCity)
-            }
-            combine(options, prefs.stockDataProvider.get(), microModel.snapshotVersion) { config, provider, _ ->
-                config.copy(provider = provider)
-            }.collectLatest { c ->
-                microTiles = microModel.preview(c.stocks, c.sports, c.symbols, c.teams, c.city, c.provider)
+            overlayTiles(prefs, weatherRepo, microModel).collect { rows ->
+                microTiles = rows
                 drawMicroTiles()
-                if (c.stocks || c.sports) {
-                    microTiles = microModel.load(c.stocks, c.sports, c.symbols, c.teams, c.city, c.provider)
-                    drawMicroTiles()
-                }
             }
         }
     }
@@ -842,15 +847,6 @@ class OverlayView internal constructor(
         }
     }
 
-    private data class WeatherOverlayOptions(
-        val enabled: Boolean,
-        val permissionDismissed: Boolean,
-        val state: WeatherState,
-        val height: String,
-        val complexity: String,
-        val densityMode: String = "auto",
-    )
-
     private var weatherOptions: WeatherOverlayOptions? = null
     private var overlayWeatherCard: OverlayWeatherCard? = null
 
@@ -868,22 +864,9 @@ class OverlayView internal constructor(
             },
         )
         mainScope.launch {
-            val overlayOptions = combine(
-                prefs.weatherProvider.get(), prefs.weatherPermissionDismissed.get(),
-                weatherRepo.weatherState, prefs.overlayWeatherHeight.get(),
-                prefs.overlayWeatherComplexity.get(),
-            ) { enabled, permissionDismissed, state, height, complexity ->
-                WeatherOverlayOptions(enabled, permissionDismissed, state, height, complexity)
-            }
-            combine(overlayOptions, prefs.widgetWeatherDensity.get()) { options, mode ->
-                options.copy(densityMode = mode)
-            }.collect { options ->
-                val wasEnabled = weatherOptions?.enabled
+            overlayWeather(prefs, weatherRepo).collect { options ->
                 weatherOptions = options
                 drawWeather()
-                if (options.enabled && (wasEnabled != true || options.state == WeatherState.Idle)) {
-                    weatherRepo.refreshWeather(force = false)
-                }
             }
         }
     }
@@ -911,6 +894,47 @@ class OverlayView internal constructor(
         scheduleDeckExtras()
     }
 
+}
+
+private data class MicroOptions(
+    val stocks: Boolean, val sports: Boolean, val symbols: String, val teams: String, val city: String,
+)
+
+internal fun overlayTiles(
+    prefs: FeedPreferences, weatherRepo: WeatherRepository, microModel: MicroTileRepository,
+): Flow<List<MicroTile>> {
+    val city = combine(prefs.weatherCity.get(), weatherRepo.weatherState) { configured, weather ->
+        configured.ifBlank { (weather as? WeatherState.Success)?.weather?.cityName.orEmpty() }
+    }
+    val options = combine(prefs.showStockTiles.get(), prefs.showSportsTiles.get(),
+        prefs.widgetSymbols.get(), prefs.widgetTeams.get(), city) { stocks, sports, symbols, teams, chosenCity ->
+        MicroOptions(stocks, sports, symbols, teams, chosenCity)
+    }
+    return combine(options, prefs.stockDataProvider.get(), microModel.snapshotVersion) { config, provider, _ ->
+        microModel.preview(config.stocks, config.sports, config.symbols, config.teams, config.city, provider)
+    }
+}
+
+internal data class WeatherOverlayOptions(
+    val enabled: Boolean,
+    val permissionDismissed: Boolean,
+    val state: WeatherState,
+    val height: String,
+    val complexity: String,
+    val densityMode: String = "auto",
+)
+
+internal fun overlayWeather(prefs: FeedPreferences, weatherRepo: WeatherRepository): Flow<WeatherOverlayOptions> {
+    val overlayOptions = combine(
+        prefs.weatherProvider.get(), prefs.weatherPermissionDismissed.get(),
+        weatherRepo.weatherState, prefs.overlayWeatherHeight.get(),
+        prefs.overlayWeatherComplexity.get(),
+    ) { enabled, permissionDismissed, state, height, complexity ->
+        WeatherOverlayOptions(enabled, permissionDismissed, state, height, complexity)
+    }
+    return combine(overlayOptions, prefs.widgetWeatherDensity.get()) { options, mode ->
+        options.copy(densityMode = mode)
+    }
 }
 
 internal fun overlayMenuItems() = listOf(
