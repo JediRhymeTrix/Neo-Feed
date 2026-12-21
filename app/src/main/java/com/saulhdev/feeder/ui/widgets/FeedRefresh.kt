@@ -42,6 +42,7 @@ internal class FeedRefresh(
     private var sportsJob: Job? = null
     private var weatherJob: Job? = null
     private var nextAttempt = 0L
+    private var nextWeather = 0L
 
     suspend fun whileVisible() {
         date.value = now().toLocalDate()
@@ -52,17 +53,20 @@ internal class FeedRefresh(
     fun request() {
         date.value = now().toLocalDate()
         val now = elapsed()
-        if (now < nextAttempt) return
-        nextAttempt = now + 5_000
-        scope.launch { dispatch(enabled()) }
+        if (now < nextWeather) return
+        nextWeather = now + 500 // collapse the same gesture arriving from both hosts
+        val full = now >= nextAttempt
+        if (full) nextAttempt = now + 5_000
+        scope.launch { dispatch(enabled(), full) }
     }
 
     // A slow article sync or schedule download must not suppress another provider.
     @Synchronized
-    private fun dispatch(targets: EnabledWidgets) {
-        if (articleJob?.isActive != true) articleJob = scope.launch { independently { articles() } }
+    private fun dispatch(targets: EnabledWidgets, full: Boolean) {
+        if (full && articleJob?.isActive != true) articleJob = scope.launch { independently { articles() } }
         if (targets.weather && weatherJob?.isActive != true)
             weatherJob = scope.launch { independently { weather() } }
+        if (!full) return
         if (targets.stocks && stockJob?.isActive != true)
             stockJob = scope.launch { independently { trackers(true, false) } }
         if (targets.sports && sportsJob?.isActive != true)

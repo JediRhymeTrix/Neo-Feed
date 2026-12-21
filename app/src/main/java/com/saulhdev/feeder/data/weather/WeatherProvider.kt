@@ -50,6 +50,7 @@ abstract class WeatherProvider {
 
         try {
             client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw java.io.IOException("City lookup unavailable")
                 val body = response.body.string()
                 val json = JSONObject(body)
                 if (!json.has("results")) return@withContext null
@@ -63,9 +64,8 @@ abstract class WeatherProvider {
                     country = if (first.has("country")) first.getString("country") else null
                 )
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
-            null
+        } catch (e: org.json.JSONException) {
+            throw java.io.IOException("Invalid city lookup response")
         }
     }
 }

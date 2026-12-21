@@ -30,6 +30,10 @@ import com.saulhdev.feeder.data.weather.precipLabel
 import com.saulhdev.feeder.data.weather.windLabel
 import com.saulhdev.feeder.ui.theme.LocalFrostedFeed
 import kotlin.math.roundToInt
+import com.saulhdev.feeder.ui.widgets.WidgetUpdate
+import com.saulhdev.feeder.ui.widgets.forecastSource
+import com.saulhdev.feeder.ui.widgets.localStamp
+import com.saulhdev.feeder.data.weather.NWS_ID
 
 @Composable
 fun WeatherDetailsDialog(weather: WeatherData, onDismiss: () -> Unit) {
@@ -145,6 +149,16 @@ internal fun WeatherDetailsContent(weather: WeatherData, onClose: () -> Unit) {
                     Text(listOfNotNull(heading, condition, range).joinToString("  ·  "),
                         Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium)
                 }
+                WidgetUpdate(weather.lastUpdatedMillis, weather.fetchedMillis, weather.forecastSource(),
+                    status = listOfNotNull(
+                        if (weather.cached) "Cached forecast" else null,
+                        if (weather.previousLocation) "Last known area" else null,
+                        weather.failure,
+                    ).joinToString(" · ").ifEmpty { null },
+                    provider = weather.providerMillis?.let {
+                        val label = if (weather.providerId == NWS_ID) "Forecast starts" else "Provider time"
+                        "$label · " + localStamp(it)
+                    })
                 if (weather.source.isNotBlank()) {
                     Text(weather.source, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelSmall,
                         color = palette.onSurfaceVariant)

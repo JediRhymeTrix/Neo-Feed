@@ -22,6 +22,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.view.ContextThemeWrapper
 import androidx.compose.material3.ColorScheme
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.ViewCompat
@@ -235,7 +236,8 @@ class OverlayView internal constructor(
         if (currentArtwork == density) return
         currentArtwork = density
         host.removeAllViews()
-        if (density != null) host.addView(localDoodleView(this, density = density, now = refresh.now))
+        if (density != null) host.addView(localDoodleView(this, density = density, now = refresh.now,
+            colors = { palette }, frosted = { prefs.frostedSurfaces.getValue() }))
     }
 
     override fun closePanelIfNeeded(flags: Int) {
@@ -854,7 +856,9 @@ class OverlayView internal constructor(
         val weatherView = rootView.findViewById<MaterialCardView>(R.id.weather_card) ?: return
         overlayWeatherCard = OverlayWeatherCard(
             weatherView,
-            details = { weather -> WeatherDialogHelper.showDetails(this, { weather }, { palette },
+            details = { weather -> WeatherDialogHelper.showDetails(this, {
+                (weatherRepo.weatherState.collectAsState().value as? WeatherState.Success)?.weather ?: weather
+            }, { palette },
                 { prefs.frostedSurfaces.getValue() }, weatherView) },
             retry = { weatherRepo.refreshWeather(force = true) },
             enableLocation = {

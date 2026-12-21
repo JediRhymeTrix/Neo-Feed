@@ -1,3 +1,5 @@
+@file:kotlinx.serialization.UseSerializers(InstantCodec::class, DateCodec::class)
+
 package com.saulhdev.feeder.data.widgets
 
 import java.io.IOException
@@ -39,6 +41,7 @@ internal object MicroTileDefaults {
     }
 }
 
+@kotlinx.serialization.Serializable
 internal data class NflGame(
     val id: String,
     val date: LocalDate,
@@ -47,9 +50,11 @@ internal data class NflGame(
     val home: String,
     val awayScore: Int?,
     val homeScore: Int?,
+    val espn: String? = null,
 ) {
     val scored get() = awayScore != null && homeScore != null
 }
+@kotlinx.serialization.Serializable
 internal data class NflGames(val upcoming: List<NflGame>, val recent: List<NflGame>)
 
 internal class NflverseSchedule(private val client: OkHttpClient) {
@@ -92,7 +97,8 @@ internal fun parseNflSchedule(reader: Reader, teams: Set<String>, now: Instant):
         val date = runCatching { LocalDate.parse(at("gameday")) }.getOrNull() ?: return@repeat
         if (date.isBefore(today.minusDays(120))) return@repeat
         val time = runCatching { LocalTime.parse(at("gametime")).atDate(date).atZone(east).toInstant() }.getOrNull()
-        val g = NflGame(at("game_id"), date, time, away, home, at("away_score").toIntOrNull(), at("home_score").toIntOrNull())
+        val g = NflGame(at("game_id"), date, time, away, home, at("away_score").toIntOrNull(), at("home_score").toIntOrNull(),
+            column["espn"]?.let { row.getOrNull(it)?.trim() })
         if (g.scored && !date.isAfter(today)) scores.add(g)
         else if (!g.scored && !date.isBefore(today)) upcoming.add(g)
     }

@@ -72,6 +72,9 @@ internal data class MicroTile(
     val url: String,
     val stock: StockTilePresentation? = null,
     val details: MicroTileDetails,
+    val updated: Long = 0,
+    val fetched: Long = 0,
+    val failed: Boolean = false,
 )
 
 internal fun movementColor(direction: StockDirection, backgroundColor: Int, neutralColor: Int): Int {

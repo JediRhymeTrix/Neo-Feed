@@ -133,10 +133,11 @@ class OverlayControlsTest {
         assertEquals(first, fetch())
         assertEquals(1, calls)
         ShadowSystemClock.advanceBy(Duration.ofMinutes(2))
-        assertEquals(first, fetch())
+        val stale = first.map { it.copy(failed = true) }
+        assertEquals(stale, fetch())
         assertEquals(2, calls)
         ShadowSystemClock.advanceBy(Duration.ofMinutes(2))
-        assertEquals(first, fetch())
+        assertEquals(stale, fetch())
         assertEquals(2, calls)
     }
 }

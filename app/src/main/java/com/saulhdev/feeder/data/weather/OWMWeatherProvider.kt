@@ -67,7 +67,7 @@ class OWMWeatherProvider : WeatherProvider() {
             val json = JSONObject(body)
 
             val main = json.getJSONObject("main")
-            val temp = main.optDouble("temp", 0.0)
+            val temp = main.getDouble("temp")
             val apparentTemp = main.optDouble("feels_like", temp)
             val minTemp = main.optDouble("temp_min", temp)
             val maxTemp = main.optDouble("temp_max", temp)
@@ -158,7 +158,8 @@ class OWMWeatherProvider : WeatherProvider() {
                 daily = dailyRanges(samples, 3),
                 rangeAvailable = main.optDouble("temp_min").isFinite() && main.optDouble("temp_max").isFinite(),
                 apparentAvailable = main.optDouble("feels_like").isFinite(),
-                lastUpdatedMillis = System.currentTimeMillis()
+                providerMillis = json.optLong("dt").takeIf { it > 0 }?.times(1000L),
+                weatherCityId = json.optLong("id").takeIf { it > 0 }
             )
         }
     }

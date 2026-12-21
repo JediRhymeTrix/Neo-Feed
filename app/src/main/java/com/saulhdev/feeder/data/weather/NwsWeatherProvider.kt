@@ -81,6 +81,9 @@ class NwsWeatherProvider : WeatherProvider() {
                 hourly = hourly,
                 daily = dailyRanges(samples, 1),
                 source = "NWS · hourly forecast",
+                providerMillis = runCatching {
+                    OffsetDateTime.parse(first.getString("startTime")).toInstant().toEpochMilli()
+                }.getOrNull(),
                 rainChance = first.optJSONObject("probabilityOfPrecipitation")
                     ?.optInt("value", -1)?.takeIf { it in 0..100 },
                 apparentAvailable = false,

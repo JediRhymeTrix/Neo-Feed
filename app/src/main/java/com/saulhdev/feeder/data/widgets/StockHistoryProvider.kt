@@ -1,3 +1,5 @@
+@file:kotlinx.serialization.UseSerializers(InstantCodec::class, DateCodec::class)
+
 package com.saulhdev.feeder.data.widgets
 
 import java.io.IOException
@@ -20,6 +22,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
+@kotlinx.serialization.Serializable
 internal data class StockHistoryPoint(
     val date: LocalDate,
     val close: Double,
@@ -29,6 +32,7 @@ internal data class StockHistoryPoint(
     val volume: Long? = null,
 )
 
+@kotlinx.serialization.Serializable
 internal data class StockQuote(
     val price: Double,
     val percent: Double?,

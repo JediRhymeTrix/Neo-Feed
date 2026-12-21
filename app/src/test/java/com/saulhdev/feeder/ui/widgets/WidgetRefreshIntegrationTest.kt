@@ -94,7 +94,7 @@ class WidgetRefreshIntegrationTest {
                 "github.com" -> {
                     val n = schedules.incrementAndGet()
                     if (n == 4) code = 503
-                    val away = listOf("BUF", "DAL", "KC", "MIA", "LAR", "SEA", "DET")[n - 1]
+                    val away = listOf("BUF", "DAL", "KC", "MIA", "LAR", "SEA", "DET", "DEN")[n - 1]
                     "game_id,gameday,gametime,away_team,home_team,away_score,home_score\n" +
                         "g1,2099-01-10,16:25,$away,DEN,,\n"
                 }
@@ -257,18 +257,23 @@ class WidgetRefreshIntegrationTest {
         awaitUi { card.has("22°C") && root.has("22°C") }
         assertEquals(12, forecasts.get())
         advance(61)
-        runBlocking { weather.syncConfiguredCity() }
+        runBlocking { weather.syncBackground() }
         awaitUi { card.has("23°C") && root.has("23°C") }
-        runBlocking { weather.syncConfiguredCity() }
+        runBlocking { weather.syncBackground() }
         assertEquals(13, forecasts.get())
 
         // A warm process restart must render the matching snapshot without another request.
-        advance(2)
         val restored = WeatherRepository(prefs, LocationHelper(context), OpenMeteoProvider(),
             OWMWeatherProvider(), NwsWeatherProvider()) { now.toInstant().toEpochMilli() }
         runBlocking { restored.refreshWeather().join() }
         assertEquals(23.0, (restored.weatherState.value as WeatherState.Success).weather.temperature, 0.0)
         assertEquals(13, forecasts.get())
+        // Deliberate reload shortly after a good response. No config changes.
+        now = now.plusSeconds(2)
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(2))
+        appReload()
+        awaitUi { root.has("24°C") && card.has("24°C") }
+        assertEquals(14, forecasts.get())
         activity.finish()
     }
 }

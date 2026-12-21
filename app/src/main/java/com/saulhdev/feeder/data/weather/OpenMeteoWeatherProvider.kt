@@ -55,7 +55,7 @@ class OpenMeteoProvider : WeatherProvider() {
             val json = JSONObject(body)
 
             val current = json.getJSONObject("current")
-            val temp = current.optDouble("temperature_2m", 0.0)
+            val temp = current.getDouble("temperature_2m").also { require(it.isFinite()) }
             val apparentTemp = current.optDouble("apparent_temperature", temp)
             val weatherCode = current.optInt("weather_code", 0)
             val humidity = current.optInt("relative_humidity_2m", -1)
@@ -152,7 +152,10 @@ class OpenMeteoProvider : WeatherProvider() {
                 rangeAvailable = hasRange,
                 apparentAvailable = current.optDouble("apparent_temperature").isFinite(),
                 rainChance = rainChance,
-                lastUpdatedMillis = System.currentTimeMillis()
+                providerMillis = runCatching {
+                    java.time.LocalDateTime.parse(current.getString("time"))
+                        .atZone(java.time.ZoneId.of(json.getString("timezone"))).toInstant().toEpochMilli()
+                }.getOrNull()
             )
         }
     }

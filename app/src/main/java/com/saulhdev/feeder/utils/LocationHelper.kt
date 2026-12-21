@@ -30,7 +30,8 @@ class LocationHelper(private val context: Context) {
     data class ResolvedLocation(
         val latitude: Double,
         val longitude: Double,
-        val cityName: String
+        val cityName: String,
+        val fixMillis: Long,
     )
 
     private val httpClient: OkHttpClient by inject(OkHttpClient::class.java)
@@ -87,7 +88,7 @@ class LocationHelper(private val context: Context) {
             }
         }
 
-        if (bestLocation != null) {
+        if (bestLocation != null && System.currentTimeMillis() - bestLocation.time in 0 until 86_400_000L) {
             return@withContext resolveLocation(bestLocation)
         }
 
@@ -168,7 +169,8 @@ class LocationHelper(private val context: Context) {
         return ResolvedLocation(
             latitude = location.latitude,
             longitude = location.longitude,
-            cityName = cityName
+            cityName = cityName,
+            fixMillis = location.time,
         )
     }
 
@@ -208,7 +210,7 @@ class LocationHelper(private val context: Context) {
                     }
                 }
             } catch (e: Exception) {
-                Log.w("LocationHelper", "Geocoder failed, trying fallback", e)
+                Log.w("LocationHelper", "Geocoder failed, trying fallback")
             }
 
             try {
@@ -234,7 +236,7 @@ class LocationHelper(private val context: Context) {
                     }
                 }
             } catch (e: Exception) {
-                Log.e("LocationHelper", "Fallback reverse geocode error", e)
+                Log.e("LocationHelper", "Fallback reverse geocode error")
             }
 
             null

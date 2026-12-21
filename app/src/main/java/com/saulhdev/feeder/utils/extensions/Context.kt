@@ -82,8 +82,8 @@ fun Context.launchView(url: String) {
  * Safely start an activity from overlay context. Uses PendingIntent BAL opt-in for non-Activity
  * contexts (overlay/service).
  */
-fun Context.safeStartActivity(intent: Intent) {
-    try {
+fun Context.safeStartActivity(intent: Intent): Boolean {
+    return try {
         val canStartDirectly = this is Activity
 
         if (canStartDirectly) {
@@ -91,8 +91,9 @@ fun Context.safeStartActivity(intent: Intent) {
         } else {
             launchWithBalPendingIntent(intent)
         }
-    } catch (e: Exception) {
-        Log.e("Context", "Failed to start activity: ${e.message}")
+        true
+    } catch (_: Exception) {
+        false
     }
 }
 

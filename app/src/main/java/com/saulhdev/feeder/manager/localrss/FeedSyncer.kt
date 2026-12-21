@@ -21,7 +21,6 @@ import androidx.work.workDataOf
 import com.saulhdev.feeder.R
 import com.saulhdev.feeder.data.content.FeedPreferences
 import com.saulhdev.feeder.data.db.ID_UNSET
-import com.saulhdev.feeder.data.weather.WeatherRepository
 import org.koin.java.KoinJavaComponent.inject
 import java.util.concurrent.TimeUnit
 
@@ -55,11 +54,6 @@ class FeedSyncer(val context: Context, workerParams: WorkerParameters) :
         } catch (e: Exception) {
             success = false
             Log.e(TAG, "Failure during sync", e)
-        }
-
-        if ("PeriodicFeedSyncer" in tags && !isStopped) {
-            val weather: WeatherRepository by inject(WeatherRepository::class.java)
-            weather.syncConfiguredCity()
         }
 
         return when (success) {

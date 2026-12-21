@@ -1,12 +1,18 @@
 package com.saulhdev.feeder.ui.widgets
 
 import android.content.Context
+import androidx.compose.material3.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.unit.dp
+import com.saulhdev.feeder.ui.theme.LocalFrostedFeed
+import com.saulhdev.feeder.ui.weather.showFeedDetailsDialog
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.view.View
 import android.widget.FrameLayout
-import androidx.appcompat.view.ContextThemeWrapper
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
@@ -16,7 +22,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.viewinterop.AndroidView
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.saulhdev.feeder.R
 import com.saulhdev.feeder.data.content.FeedPreferences
 import java.time.ZonedDateTime
@@ -28,6 +33,8 @@ internal fun localDoodleView(
     expanded: Boolean = false,
     density: WidgetDensity = WidgetDensity.BALANCED,
     now: () -> ZonedDateTime = { ZonedDateTime.now() },
+    colors: () -> ColorScheme = { lightColorScheme() },
+    frosted: () -> Boolean = { false },
 ): View {
     fun dp(n: Int) = (n * context.resources.displayMetrics.density).roundToInt()
     return FrameLayout(context).apply {
@@ -41,11 +48,24 @@ internal fun localDoodleView(
         } else artworkHeightDp(density)
         addView(artwork, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(artHeight)))
         if (!expanded) artwork.setOnClickListener { anchor ->
-            val themed = ContextThemeWrapper(context, R.style.AppTheme)
-            val largerArt = localDoodleView(themed, expanded = true, now = now)
-            val dialog = MaterialAlertDialogBuilder(themed).setView(largerArt).create()
-            largerArt.setOnClickListener { dialog.dismiss() }
-            showWidgetDialog(context, anchor, dialog)
+            showFeedDetailsDialog(context, colors, frosted, anchor) { close ->
+                ArtworkDetails(artwork.generated, now, close)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ArtworkDetails(generated: Long, now: () -> ZonedDateTime, close: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.extraLarge) {
+        Column(Modifier.heightIn(max = (LocalConfiguration.current.screenHeightDp * .84f).dp)
+            .verticalScroll(rememberScrollState()).padding(16.dp)) {
+            AndroidView(factory = { localDoodleView(it, expanded = true, now = now) },
+                modifier = Modifier.fillMaxWidth())
+            WidgetUpdate(generated, generated, WidgetSource("How Neo Feed draws this artwork",
+                "https://github.com/JediRhymeTrix/Neo-Feed/blob/main/app/src/main/java/com/saulhdev/feeder/ui/widgets/LocalDoodleTile.kt"),
+                status = "Generated locally", localArt = true)
+            TextButton(onClick = close) { Text(androidx.compose.ui.res.stringResource(R.string.micro_details_done)) }
         }
     }
 }
@@ -61,7 +81,12 @@ internal fun DailyDoodle(modifier: Modifier = Modifier, prefs: FeedPreferences =
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val widthDp = if (constraints.hasBoundedWidth) maxWidth.value.roundToInt() else configuration.screenWidthDp
         val density = resolveWidgetDensity(mode, widthDp, configuration.screenHeightDp, configuration.fontScale)
-        key(density, today) { AndroidView(factory = { localDoodleView(it, density = density, now = refresh.now) }, modifier = Modifier.fillMaxWidth()) }
+        val palette = MaterialTheme.colorScheme
+        val frosted = LocalFrostedFeed.current
+        key(density, today, palette, frosted) {
+            AndroidView(factory = { localDoodleView(it, density = density, now = refresh.now,
+                colors = { palette }, frosted = { frosted }) }, modifier = Modifier.fillMaxWidth())
+        }
     }
 }
 
@@ -71,10 +96,23 @@ private class LocalSeasonalArt(
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private var date = clock().toLocalDate()
     private var colors = palette()
+    var generated = generationTime()
+        private set
+
+    private fun generationTime(): Long {
+        val store = context.getSharedPreferences("local_art", Context.MODE_PRIVATE)
+        if (store.getString("date", null) == date.toString()) return store.getLong("generated", 0)
+        val time = clock().toInstant().toEpochMilli()
+        store.edit().putString("date", date.toString()).putLong("generated", time).apply()
+        return time
+    }
     private val rollover = object : Runnable {
         override fun run() {
             val now = clock()
-            date = now.toLocalDate()
+            if (date != now.toLocalDate()) {
+                date = now.toLocalDate()
+                generated = generationTime()
+            }
             colors = palette()
             invalidate()
             val tomorrow = date.plusDays(1).atStartOfDay(now.zone)

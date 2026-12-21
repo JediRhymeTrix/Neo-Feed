@@ -7,6 +7,8 @@
 -->
 <full-backup-content>
     <exclude domain="sharedpref" path="micro_tile_keys.xml" />
+        <exclude domain="sharedpref" path="weather_cache_v2.xml" />
+        <exclude domain="sharedpref" path="tracker_cache.xml" />
     <!--
    <include domain="sharedpref" path="."/>
    <exclude domain="sharedpref" path="device.xml"/>

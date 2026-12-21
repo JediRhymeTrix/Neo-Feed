@@ -25,6 +25,7 @@ internal fun StockDetailsContent(
     symbol: String,
     quote: StockQuote?,
     hasKey: Boolean?,
+    tile: MicroTile,
     onConfigure: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -90,6 +91,11 @@ internal fun StockDetailsContent(
                         Modifier.padding(top = 10.dp), style = MaterialTheme.typography.labelSmall,
                         color = palette.onSurfaceVariant)
                 }
+                val provider = (tile.details as MicroTileDetails.Stock).provider
+                WidgetUpdate(tile.updated, tile.fetched, quoteSource(symbol, provider), tile.refreshStatus(),
+                    provider = if (quote == null) null else if (provider == "twelve_data")
+                        quote.history.lastOrNull()?.let { "Market session · " + day.format(it.date) }
+                    else "Quote time · " + localStamp(quote.asOf.toEpochMilli()))
             }
             Row(Modifier.align(Alignment.End)) {
                 if (quote == null) TextButton(onClick = onConfigure) { Text(stringResource(R.string.stock_configure)) }

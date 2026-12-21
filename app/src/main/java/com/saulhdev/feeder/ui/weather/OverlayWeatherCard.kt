@@ -96,6 +96,9 @@ internal class OverlayWeatherCard(
                     intArrayOf(tint.copy(alpha = .38f).toArgb(), palette.surfaceContainerHigh.toArgb()),
                 ).apply { cornerRadius = dp(28).toFloat() }
                 packedWeather(content, weather, layout, palette, cardWidthDp, fontScale)
+                if (weather.failure != null) {
+                    content.addView(label("Cached · " + weather.failure, 12f, palette.error.toArgb()))
+                }
                 action { details(weather) }
             }
             WeatherState.Loading -> {

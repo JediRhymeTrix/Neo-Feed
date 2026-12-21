@@ -36,11 +36,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 
 internal fun weatherDue(now: Long, attempt: Long, success: Long, hasWeather: Boolean, manual: Boolean): Boolean {
-    // Keep the automatic failure backoff separate from the short cross-host debounce.
-    val retryDelay = if (manual) 5_000L else 300_000L
-    if (attempt > 0 && now - attempt in 0 until retryDelay) return false
-    if (success > 0 && now - success in 0 until 5_000L && hasWeather) return false
-    return manual || !hasWeather || now - success !in 0 until 3_600_000L
+    if (manual) return true // FeedRefresh already coalesces gestures and in-flight requests.
+    if (attempt > 0 && now - attempt in 0 until 300_000L) return false
+    return !hasWeather || now - success !in 0 until 3_600_000L
 }
 
 class WeatherRepository(
@@ -51,7 +49,7 @@ class WeatherRepository(
     private val nwsWeatherProvider: NwsWeatherProvider,
     private val timeMillis: () -> Long = System::currentTimeMillis,
 ) {
-    private val scope = CoroutineScope(Dispatchers.IO)
+    private val scope = CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
     private val _weatherState = MutableStateFlow<WeatherState>(WeatherState.Idle)
     val weatherState: StateFlow<WeatherState> = _weatherState.asStateFlow()
 
@@ -128,11 +126,15 @@ class WeatherRepository(
             val json = sharedPrefs.getString("cached_weather", null)
             if (!json.isNullOrEmpty()) {
                 val cached = jsonSerializer.decodeFromString<WeatherData>(json)
-                lastGood = WeatherState.Success(cached)
+                lastGood = WeatherState.Success(cached.copy(
+                    providerId = identity.provider, fetchedMillis = lastFetchTime, cached = true,
+                    lastUpdatedMillis = cached.lastUpdatedMillis.takeIf { it > 0 } ?: lastFetchTime,
+                    previousLocation = currentCity.isEmpty(),
+                ))
                 _weatherState.value = requireNotNull(lastGood)
             }
         } catch (e: Exception) {
-            Log.e("WeatherRepository", "Failed to restore cached weather", e)
+            Log.w("WeatherRepository", "Invalid weather snapshot")
         }
     }
 
@@ -160,16 +162,16 @@ class WeatherRepository(
         val apiKey: String
     )
 
-    // Use the existing periodic feed sync only for explicitly configured cities.
-    // Device location remains a foreground operation, including after a settings change.
-    internal suspend fun syncConfiguredCity() {
-        if (prefs.weatherProvider.getValue() && prefs.weatherCity.getValue().isNotBlank())
-            refreshWeather(cityOnly = true).join()
+    internal suspend fun syncBackground() = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        load(background = true, manual = false)
     }
 
-    fun refreshWeather(force: Boolean = false, manual: Boolean = false, cityOnly: Boolean = false) = scope.launch {
+    fun refreshWeather(force: Boolean = false, manual: Boolean = false) = scope.launch {
+        load(background = false, manual = manual || force)
+    }
+
+    private suspend fun load(background: Boolean, manual: Boolean) {
         val request = configuration()
-        if (cityOnly && request.city.isEmpty()) return@launch
         val revision = generation.get()
         mutex.withLock {
             if (request != configuration() || revision != generation.get()) return@withLock
@@ -192,7 +194,7 @@ class WeatherRepository(
             val previous = lastGood
             if (previous != null && _weatherState.value !is WeatherState.Success) _weatherState.value = previous
             val now = timeMillis()
-            if (!weatherDue(now, lastFailureTime, lastFetchTime, previous != null, manual || force)) {
+            if (!weatherDue(now, lastFailureTime, lastFetchTime, previous != null, manual)) {
                 if (_weatherState.value == WeatherState.Idle)
                     _weatherState.value = WeatherState.Error(prefs.context.getString(R.string.weather_error))
                 return@withLock
@@ -203,11 +205,9 @@ class WeatherRepository(
             fun failed(message: String) {
                 if (!current()) return
                 lastFailureTime = timeMillis()
-                // Keep the last reading and its timestamp. Show the error in the shared
-                // source line and details without writing it into the good disk snapshot.
                 _weatherState.value = previous?.let {
-                    WeatherState.Success(it.weather.copy(source = prefs.context.getString(R.string.weather_error)))
-                } ?: WeatherState.Error(message)
+                    WeatherState.Success(it.weather.copy(cached = true, failure = message))
+                } ?: WeatherState.Error("Never updated · $message")
             }
             if (activeProvider === owmWeatherProvider &&
                 com.saulhdev.feeder.utils.Utilities.getOWMApiKey(prefs).isBlank()) {
@@ -221,17 +221,37 @@ class WeatherRepository(
                 val lat: Double
                 val lon: Double
                 val resolvedCityName: String
+                var fixMillis = 0L
 
-                if (customCity.isNotEmpty()) {
+                val saved = previous?.weather
+                val usePrevious = background && customCity.isEmpty()
+                if (usePrevious) {
+                    // No location API or background permission. Never refresh a stale point
+                    // indefinitely, or advance its age when a new forecast arrives.
+                    if (saved?.latitude == null || saved.longitude == null ||
+                        now - saved.locationTime !in 0 until 86_400_000L || !locationHelper.isLocationEnabled()) {
+                        // A missing background fix must not throttle the next foreground fix.
+                        _weatherState.value = previous?.let {
+                            WeatherState.Success(it.weather.copy(cached = true, failure = "Open the feed to update location"))
+                        } ?: WeatherState.Error("Open the feed to update location or set a city")
+                        return@withLock
+                    }
+                    lat = saved.latitude
+                    lon = saved.longitude
+                    resolvedCityName = saved.cityName
+                } else if (customCity.isNotEmpty() && saved?.latitude != null && saved.longitude != null) {
+                    // Reuse the city resolution for this exact preference identity.
+                    lat = saved.latitude
+                    lon = saved.longitude
+                    resolvedCityName = saved.cityName
+                } else if (customCity.isNotEmpty()) {
                     val geo = activeProvider.getCoordinatesForCity(customCity)
                     if (geo != null) {
                         lat = geo.latitude
                         lon = geo.longitude
                         resolvedCityName = geo.name
                     } else {
-                        failed(
-                            prefs.context.getString(R.string.weather_error)
-                        )
+                        failed("City not found. Check the city name.")
                         return@withLock
                     }
                 } else {
@@ -252,6 +272,7 @@ class WeatherRepository(
                         lat = resolvedLoc.latitude
                         lon = resolvedLoc.longitude
                         resolvedCityName = resolvedLoc.cityName
+                        fixMillis = resolvedLoc.fixMillis
                     } else {
                         failed(
                             prefs.context.getString(R.string.weather_error)
@@ -261,14 +282,32 @@ class WeatherRepository(
                 }
 
                 if (!current()) return@withLock
-                val weatherData = activeProvider.fetchWeather(
+                val response = activeProvider.fetchWeather(
                     latitude = lat,
                     longitude = lon,
                     cityName = resolvedCityName
                 )
 
                 if (!current()) return@withLock
-                lastFetchTime = timeMillis()
+                require(response.temperature.isFinite())
+                val completed = timeMillis()
+                val snapshot = response.copy(
+                    providerId = request.provider,
+                    latitude = kotlin.math.round(lat * 100) / 100,
+                    longitude = kotlin.math.round(lon * 100) / 100,
+                    locationTime = when {
+                        usePrevious -> requireNotNull(saved).locationTime
+                        customCity.isEmpty() -> fixMillis
+                        else -> 0L
+                    },
+                    previousLocation = usePrevious,
+                )
+                val weatherData = snapshot.copy(
+                    fetchedMillis = completed,
+                    lastUpdatedMillis = if (saved != null && saved.reading() == snapshot.reading())
+                        saved.lastUpdatedMillis else completed,
+                )
+                lastFetchTime = completed
                 lastFailureTime = 0L
                 saveCachedWeather(weatherData, lastFetchTime, request)
                 lastGood = WeatherState.Success(weatherData)
@@ -279,10 +318,19 @@ class WeatherRepository(
                 // Exception messages from network libraries can contain a request URL.
                 Log.w("WeatherRepository", "Weather request failed: ${e.javaClass.simpleName}")
                 failed(
-                    if (e is IllegalStateException) e.message ?: prefs.context.getString(R.string.weather_error)
-                    else prefs.context.getString(R.string.weather_error)
+                    when (e) {
+                        is java.io.IOException -> "Network error. Check your connection."
+                        else -> prefs.context.getString(R.string.weather_error)
+                    }
                 )
             }
         }
     }
 }
+
+
+// Transport bookkeeping, cache restoration and location age are not forecast changes.
+private fun WeatherData.reading() = copy(
+    lastUpdatedMillis = 0, fetchedMillis = 0, cached = false, failure = null,
+    locationTime = 0, previousLocation = false,
+)

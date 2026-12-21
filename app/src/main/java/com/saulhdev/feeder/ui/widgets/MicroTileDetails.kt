@@ -1,15 +1,12 @@
 package com.saulhdev.feeder.ui.widgets
 
-import android.app.Dialog
 import android.content.Context
 import android.view.View
-import android.view.WindowManager
 import androidx.compose.material3.ColorScheme
 import com.saulhdev.feeder.MainActivity
 import com.saulhdev.feeder.ui.navigation.Routes
 import com.saulhdev.feeder.ui.weather.showFeedDetailsDialog
 import com.saulhdev.feeder.utils.extensions.safeStartActivity
-import com.saulhdev.feeder.utils.extensions.launchView
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -19,18 +16,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.google.android.libraries.gsa.d.a.DialogListeners
 import com.saulhdev.feeder.R
 import com.saulhdev.feeder.data.widgets.NflGame
 import com.saulhdev.feeder.data.widgets.StockQuote
-import com.saulhdev.feeder.manager.service.OverlayView
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 
 internal sealed interface MicroTileDetails {
-    data class Stock(val quote: StockQuote?, val hasKey: Boolean?) : MicroTileDetails
+    data class Stock(val quote: StockQuote?, val hasKey: Boolean?, val provider: String = quote?.provider ?: "finnhub") : MicroTileDetails
     data class Sports(val game: NflGame?, val noResults: Boolean) : MicroTileDetails
 }
 
@@ -40,7 +35,7 @@ internal fun showMicroTileDetails(
     val details = tile.details
     if (details is MicroTileDetails.Stock) {
         showFeedDetailsDialog(context, { palette }, { frosted }, anchor) { close ->
-            StockDetailsContent(tile.title, details.quote, details.hasKey, onConfigure = {
+            StockDetailsContent(tile.title, details.quote, details.hasKey, tile = tile, onConfigure = {
                 close()
                 context.safeStartActivity(MainActivity.navigateIntent(context, Routes.SETTINGS))
             }, onClose = close)
@@ -80,12 +75,12 @@ internal fun showMicroTileDetails(
             shape = MaterialTheme.shapes.extraLarge) {
             Column(Modifier.heightIn(max = height).padding(18.dp)) {
                 Text(tile.title, style = MaterialTheme.typography.titleLarge)
-                Text(message, Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(top = 8.dp),
-                    style = MaterialTheme.typography.bodyMedium)
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(top = 8.dp)) {
+                    Text(message, style = MaterialTheme.typography.bodyMedium)
+                    WidgetUpdate(tile.updated, tile.fetched, sportsSource(
+                        (details as MicroTileDetails.Sports).game, tile.title), tile.refreshStatus())
+                }
                 Row(Modifier.align(Alignment.End)) {
-                    TextButton(onClick = { close(); context.launchView(tile.url) }) {
-                        Text(stringResource(R.string.micro_details_open_nfl))
-                    }
                     TextButton(onClick = close) { Text(stringResource(R.string.micro_details_done)) }
                 }
             }
@@ -93,23 +88,8 @@ internal fun showMicroTileDetails(
     }
 }
 
-internal fun showWidgetDialog(context: Context, anchor: View?, dialog: Dialog) {
-    val overlay = context as? OverlayView
-    val token = anchor?.windowToken ?: overlay?.window?.attributes?.token ?: overlay?.windowView?.windowToken
-    if (overlay != null && token == null) return
-    if (token != null) dialog.window?.let { window ->
-        val attrs = window.attributes
-        attrs.token = token
-        attrs.type = WindowManager.LayoutParams.TYPE_APPLICATION_PANEL
-        window.attributes = attrs
-    }
-    if (context is DialogListeners) {
-        dialog.setOnShowListener(context)
-        dialog.setOnDismissListener(context)
-    }
-    try {
-        dialog.show()
-    } catch (_: WindowManager.BadTokenException) {
-        // The launcher can detach between a tap and the panel attaching.
-    }
+internal fun MicroTile.refreshStatus(): String? = when {
+    !failed -> null
+    updated > 0 -> "Refresh failed · showing cached data"
+    else -> "Refresh failed"
 }

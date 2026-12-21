@@ -168,6 +168,7 @@ class NeoApp : MultiDexApplication(), KoinStartup {
                 .build()
         )
         wm.pruneWork()
+        com.saulhdev.feeder.data.weather.scheduleWeather(wm, GlobalContext.get().get())
         onAppStarted()
     }
 

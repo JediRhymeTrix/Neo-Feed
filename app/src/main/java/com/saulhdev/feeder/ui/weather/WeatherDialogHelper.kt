@@ -21,7 +21,7 @@ import kotlin.math.roundToInt
 internal object WeatherDialogHelper {
     fun showDetails(
         context: Context,
-        weather: () -> WeatherData,
+        weather: @Composable () -> WeatherData,
         colors: () -> ColorScheme,
         frosted: () -> Boolean,
         anchorView: View? = null,

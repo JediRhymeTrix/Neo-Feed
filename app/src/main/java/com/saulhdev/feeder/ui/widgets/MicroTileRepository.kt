@@ -2,6 +2,9 @@ package com.saulhdev.feeder.ui.widgets
 
 import android.content.Context
 import android.os.SystemClock
+import com.saulhdev.feeder.data.widgets.TrackerCache
+import com.saulhdev.feeder.data.widgets.SavedData
+import com.saulhdev.feeder.data.widgets.refresh
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.saulhdev.feeder.data.widgets.FinnhubStockQuotes
@@ -47,6 +50,7 @@ internal class MicroTileRepository(
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
         )
     }
+    private val saved = TrackerCache(context)
     private val version = MutableStateFlow(0)
     val snapshotVersion = version.asStateFlow()
     private val nfl = NflverseSchedule(client)
@@ -64,7 +68,7 @@ internal class MicroTileRepository(
         val ttl get() = if (succeeded) SPORTS_CACHE_MILLIS else STOCK_CACHE_MILLIS
     }
     @Volatile private var cachedSports: Cache? = null
-    private data class CachedStock(val quote: StockQuote?, val fetchedAt: Long, val retryAt: Long, val succeeded: Boolean)
+    private data class CachedStock(val reading: SavedData<StockQuote>?, val fetchedAt: Long, val retryAt: Long, val succeeded: Boolean)
     private data class StockCache(val hasKey: Boolean, val entries: Map<String, CachedStock> = emptyMap())
     // Always select the source first. Preview uses an immutable, provider-isolated snapshot.
     @Volatile private var stockCache = emptyMap<String, StockCache>()
@@ -85,6 +89,7 @@ internal class MicroTileRepository(
                     if (key.isBlank()) editor.remove(source) else editor.putString(source, key)
                     if (!editor.commit()) return@withLock false
                     stockCache = stockCache + (source to StockCache(hasKey = key.isNotEmpty()))
+                    saved.saveStocks(source, emptyMap())
                     stockCooldownUntil.remove(source)
                     keys.update { it + 1 }
                     version.update { it + 1 }
@@ -146,10 +151,15 @@ internal class MicroTileRepository(
                         val results = attempt { nfl.games(teams.toSet()) }
                         if (!stillEnabled().sports) return@withLock emptyList()
                         if (results == null && previous != null) {
-                            cachedSports = previous.copy(at = SystemClock.elapsedRealtime(), succeeded = false)
-                            return@withLock previous.values
+                            val stale = previous.values.map { it.copy(failed = true) }
+                            cachedSports = previous.copy(at = SystemClock.elapsedRealtime(), succeeded = false, values = stale)
+                            version.update { it + 1 }
+                            return@withLock stale
                         }
-                        val rows = results?.let { r ->
+                        val last = saved.games(sportsKey)
+                        val data = if (results == null) last else last.refresh(results, System.currentTimeMillis())
+                            .also { saved.saveGames(sportsKey, it) }
+                        val rows = data?.data?.let { r ->
                             (r.upcoming.take(3) + r.recent.take(3)).map { g ->
                                 val subtitle = if (g.scored) "${g.awayScore}–${g.homeScore} · posted"
                                 else g.kickoff?.let(clock::format) ?: "${g.date} ET"
@@ -158,7 +168,7 @@ internal class MicroTileRepository(
                             }
                         }.orEmpty().ifEmpty {
                             teams.map { scheduleTile(it, true) }
-                        }
+                        }.map { it.copy(updated = data?.updated ?: 0, fetched = data?.fetched ?: 0, failed = results == null) }
                         cachedSports = Cache(sportsKey, SystemClock.elapsedRealtime(), rows, results != null)
                         version.update { it + 1 }
                         rows
@@ -177,7 +187,15 @@ internal class MicroTileRepository(
             stockCache = stockCache + (source to StockCache(hasKey = false))
             return stockRows(symbols, now, source)
         }
-        val existing = stockCache[source]?.entries.orEmpty()
+        val existing = stockCache[source]?.entries.orEmpty().ifEmpty {
+            val wall = System.currentTimeMillis()
+            saved.stocks(source).filterValues {
+                it.data.provider == source && wall - it.fetched in 0 until STOCK_STALE_MILLIS
+            }.mapValues { (_, entry) ->
+                val at = now - (wall - entry.fetched)
+                CachedStock(entry, at, at + STOCK_CACHE_MILLIS, true)
+            }
+        }
         val requested = symbols.filter { symbol ->
             existing[symbol]?.let { trackerDue(now, it.retryAt, it.succeeded, manual, STOCK_CACHE_MILLIS) } ?: true
         }
@@ -195,7 +213,8 @@ internal class MicroTileRepository(
                     val incoming = batch?.quotes?.get(symbol)?.takeIf { it.provider == source }
                     val previous = get(symbol)
                     put(symbol, CachedStock(
-                        quote = incoming ?: previous?.quote,
+                        reading = if (incoming != null) previous?.reading.refresh(incoming, System.currentTimeMillis())
+                            else previous?.reading,
                         fetchedAt = if (incoming != null) completed else previous?.fetchedAt ?: 0L,
                         retryAt = completed + STOCK_CACHE_MILLIS,
                         succeeded = incoming != null,
@@ -203,6 +222,9 @@ internal class MicroTileRepository(
                 }
             }.entries.sortedByDescending { it.value.retryAt }.take(MAX_STOCK_CACHE_SYMBOLS)
                 .associate { it.key to it.value }
+            saved.saveStocks(source, updated.mapNotNull { (symbol, item) ->
+                item.reading?.let { symbol to it }
+            }.toMap())
             stockCache = stockCache + (source to StockCache(hasKey = true, entries = updated))
         }
         return stockRows(symbols, SystemClock.elapsedRealtime(), source)
@@ -211,9 +233,11 @@ internal class MicroTileRepository(
     private fun stockRows(symbols: List<String>, now: Long, source: String): List<MicroTile> {
         val snapshot = stockCache[source]
         return symbols.map { symbol ->
-            val quote = if (snapshot?.hasKey == true) snapshot.entries[symbol]
-                ?.takeIf { now - it.fetchedAt < STOCK_STALE_MILLIS }?.quote else null
-            marketTile(symbol, quote, snapshot?.hasKey)
+            val entry = if (snapshot?.hasKey == true) snapshot.entries[symbol]
+                ?.takeIf { now - it.fetchedAt < STOCK_STALE_MILLIS } else null
+            val data = entry?.reading
+            marketTile(symbol, data?.data, snapshot?.hasKey, source)
+                .copy(updated = data?.updated ?: 0, fetched = data?.fetched ?: 0, failed = entry?.succeeded == false)
         }
     }
 
@@ -225,11 +249,11 @@ internal class MicroTileRepository(
     private fun split(raw: String, pattern: Regex) = raw.split(',', '\n', ' ')
         .map { it.trim().uppercase(Locale.ROOT) }.filter { pattern.matches(it) }.distinct()
 
-    private fun marketTile(symbol: String, quote: StockQuote?, hasKey: Boolean? = null): MicroTile {
+    private fun marketTile(symbol: String, quote: StockQuote?, hasKey: Boolean?, provider: String): MicroTile {
         return MicroTile(
             symbol, "", "https://finance.yahoo.com/quote/$symbol/",
             stock = stockTilePresentation(quote, clock),
-            details = MicroTileDetails.Stock(quote, hasKey),
+            details = MicroTileDetails.Stock(quote, hasKey, provider),
         )
     }
 
