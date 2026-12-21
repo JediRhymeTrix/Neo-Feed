@@ -2,6 +2,7 @@ package com.saulhdev.feeder.ui.widgets
 
 import android.app.Activity
 import android.app.Application
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
@@ -15,6 +16,7 @@ import com.saulhdev.feeder.manager.service.overlayMenuItems
 import com.saulhdev.feeder.manager.service.handleOverlayAction
 import com.saulhdev.feeder.ui.views.MenuListView
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -52,7 +54,7 @@ class OverlayControlsTest {
                 object : RecyclerView.ViewHolder(TextView(activity).apply { height = 100 }) {}
             override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {}
         }
-        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val scope = CoroutineScope(Dispatchers.Main.immediate)
         var pulls = 0
         var elapsed = 0L
         val refresh = FeedRefresh({ EnabledWidgets(false, false, false) }, { pulls++ }, {}, { _, _ -> }, { elapsed }, scope)
@@ -88,8 +90,10 @@ class OverlayControlsTest {
         }
         val swipe = activity.findViewById<SwipeRefreshLayout>(R.id.swipe_to_refresh)
         swipe.setRefreshing(false)
-        val listener = SwipeRefreshLayout::class.java.getDeclaredField("mListener").apply { isAccessible = true }
-        (listener.get(swipe) as SwipeRefreshLayout.OnRefreshListener).onRefresh()
+        list.scrollBy(0, -10000)
+        assertFalse(list.canScrollVertically(-1))
+        pullOverlay(swipe)
+        list.scrollBy(0, 300)
         assertEquals(1, pulls)
         elapsed += 6_000
         val popup = activity.layoutInflater.inflate(R.layout.menu_list, null)
@@ -99,8 +103,13 @@ class OverlayControlsTest {
         menu.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY))
         menu.layout(0, 0, 320, 400)
+        val first = grid.findFirstVisibleItemPositions(null).first()
+        val offset = grid.getDecoratedTop(requireNotNull(grid.findViewByPosition(first)))
         requireNotNull(menu.findViewHolderForAdapterPosition(0)).itemView.performClick()
+        assertEquals(first, grid.findFirstVisibleItemPositions(null).first())
+        assertEquals(offset, grid.getDecoratedTop(requireNotNull(grid.findViewByPosition(first))))
         assertEquals(2, pulls)
+        scope.cancel()
         activity.finish()
     }
 
@@ -130,4 +139,24 @@ class OverlayControlsTest {
         assertEquals(first, fetch())
         assertEquals(2, calls)
     }
+}
+
+internal fun pullOverlay(swipe: SwipeRefreshLayout) {
+    val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+    looper.idleFor(Duration.ofMillis(300))
+    val start = android.os.SystemClock.uptimeMillis()
+    fun touch(action: Int, y: Float, delay: Long) {
+        val event = MotionEvent.obtain(start, start + delay, action, 120f, y, 0)
+        swipe.dispatchTouchEvent(event)
+        event.recycle()
+    }
+    touch(MotionEvent.ACTION_DOWN, 20f, 0)
+    touch(MotionEvent.ACTION_MOVE, 80f, 40)
+    touch(MotionEvent.ACTION_MOVE, 340f, 120)
+    touch(MotionEvent.ACTION_UP, 340f, 160)
+    assertTrue(swipe.isRefreshing)
+    // Robolectric can leave the settling animation pending. Deliver the indicator's
+    // completion event so SwipeRefreshLayout itself decides whether to notify the feed.
+    val indicator = (0 until swipe.childCount).map { swipe.getChildAt(it) }.first { it is android.widget.ImageView }
+    indicator.javaClass.getDeclaredMethod("onAnimationEnd").apply { isAccessible = true }.invoke(indicator)
 }

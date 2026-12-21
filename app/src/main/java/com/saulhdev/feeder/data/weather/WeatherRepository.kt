@@ -36,9 +36,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 
 internal fun weatherDue(now: Long, attempt: Long, success: Long, hasWeather: Boolean, manual: Boolean): Boolean {
-    // Only failures and explicit requests start the retry window. An ordinary successful
-    // load (including a restored snapshot) must not swallow the next deliberate refresh.
-    if (attempt > 0 && now - attempt in 0 until 300_000L) return false
+    // Keep the automatic failure backoff separate from the short cross-host debounce.
+    val retryDelay = if (manual) 5_000L else 300_000L
+    if (attempt > 0 && now - attempt in 0 until retryDelay) return false
     if (success > 0 && now - success in 0 until 5_000L && hasWeather) return false
     return manual || !hasWeather || now - success !in 0 until 3_600_000L
 }
@@ -57,14 +57,14 @@ class WeatherRepository(
 
     private val mutex = Mutex()
     @Volatile private var lastFetchTime = 0L
-    @Volatile private var lastFetchAttemptTime = 0L
+    @Volatile private var lastFailureTime = 0L
     private var identity = configuration()
     private var lastGood: WeatherState.Success? = null
     private val generation = java.util.concurrent.atomic.AtomicLong()
 
     internal fun nextCheck(): Long {
         val now = timeMillis()
-        val deadline = maxOf(lastFetchAttemptTime + 300_000L, lastFetchTime + 3_600_000L)
+        val deadline = maxOf(lastFailureTime + 300_000L, lastFetchTime + 3_600_000L)
         return (deadline - now).takeIf { it in 1..3_600_000L } ?: 3_600_000L
     }
 
@@ -98,10 +98,11 @@ class WeatherRepository(
                 WeatherConfig(enabled, provider, unit, city.trim(), key)
             }.distinctUntilChanged().collect { config ->
                 if (config == previous || config != configuration()) return@collect
+                val reenabled = !previous.enabled && config.enabled
                 previous = config
                 generation.incrementAndGet()
                 if (!config.enabled) _weatherState.value = WeatherState.Idle
-                else refreshWeather()
+                else refreshWeather(manual = reenabled)
             }
         }
     }
@@ -159,8 +160,16 @@ class WeatherRepository(
         val apiKey: String
     )
 
-    fun refreshWeather(force: Boolean = false, manual: Boolean = false) = scope.launch {
+    // Use the existing periodic feed sync only for explicitly configured cities.
+    // Device location remains a foreground operation, including after a settings change.
+    internal suspend fun syncConfiguredCity() {
+        if (prefs.weatherProvider.getValue() && prefs.weatherCity.getValue().isNotBlank())
+            refreshWeather(cityOnly = true).join()
+    }
+
+    fun refreshWeather(force: Boolean = false, manual: Boolean = false, cityOnly: Boolean = false) = scope.launch {
         val request = configuration()
+        if (cityOnly && request.city.isEmpty()) return@launch
         val revision = generation.get()
         mutex.withLock {
             if (request != configuration() || revision != generation.get()) return@withLock
@@ -171,7 +180,7 @@ class WeatherRepository(
             val customCity = request.city
             if (request != identity) {
                 identity = request
-                lastFetchAttemptTime = 0L
+                lastFailureTime = 0L
                 lastFetchTime = 0L
                 lastGood = null
                 _weatherState.value = WeatherState.Idle
@@ -181,9 +190,9 @@ class WeatherRepository(
                 return@withLock
             }
             val previous = lastGood
-            if (previous != null) _weatherState.value = previous
+            if (previous != null && _weatherState.value !is WeatherState.Success) _weatherState.value = previous
             val now = timeMillis()
-            if (!weatherDue(now, lastFetchAttemptTime, lastFetchTime, previous != null, manual || force)) {
+            if (!weatherDue(now, lastFailureTime, lastFetchTime, previous != null, manual || force)) {
                 if (_weatherState.value == WeatherState.Idle)
                     _weatherState.value = WeatherState.Error(prefs.context.getString(R.string.weather_error))
                 return@withLock
@@ -193,8 +202,12 @@ class WeatherRepository(
                 (customCity.isNotEmpty() || locationHelper.hasLocationPermission())
             fun failed(message: String) {
                 if (!current()) return
-                lastFetchAttemptTime = timeMillis()
-                _weatherState.value = previous ?: WeatherState.Error(message)
+                lastFailureTime = timeMillis()
+                // Keep the last reading and its timestamp. Show the error in the shared
+                // source line and details without writing it into the good disk snapshot.
+                _weatherState.value = previous?.let {
+                    WeatherState.Success(it.weather.copy(source = prefs.context.getString(R.string.weather_error)))
+                } ?: WeatherState.Error(message)
             }
             if (activeProvider === owmWeatherProvider &&
                 com.saulhdev.feeder.utils.Utilities.getOWMApiKey(prefs).isBlank()) {
@@ -256,7 +269,7 @@ class WeatherRepository(
 
                 if (!current()) return@withLock
                 lastFetchTime = timeMillis()
-                lastFetchAttemptTime = if (manual || force) lastFetchTime else 0L
+                lastFailureTime = 0L
                 saveCachedWeather(weatherData, lastFetchTime, request)
                 lastGood = WeatherState.Success(weatherData)
                 _weatherState.value = requireNotNull(lastGood)

@@ -51,13 +51,15 @@ class FeedRefreshTest {
         slow.complete(Unit)
     }
 
-    @Test fun manualBypassesOnlySuccessfulCacheAndNeverRetryWindow() {
+    @Test fun manualWeatherDebouncesBurstsAndAutomaticRetriesBackOff() {
         val minute = 60_000L
         assertTrue(weatherDue(2 * minute, 0, minute, true, true))
-        assertFalse(weatherDue(4 * minute, minute, minute, true, true))
+        assertTrue(weatherDue(4 * minute, 0, minute, true, true))
+        assertFalse(weatherDue(minute + 4_999, 0, minute, true, true))
+        assertFalse(weatherDue(4 * minute, minute, 0, false, false))
         assertFalse(weatherDue(10 * minute, minute, minute, true, false))
         assertTrue(weatherDue(10 * minute, minute, minute, true, true))
-        assertFalse(weatherDue(10 * minute, 9 * minute, minute, true, true))
+        assertTrue(weatherDue(10 * minute, 9 * minute, minute, true, true))
         for (ttl in listOf(15 * minute, 60 * minute)) {
             assertFalse(trackerDue(59_999, ttl, true, true, ttl))
             assertTrue(trackerDue(minute, ttl, true, true, ttl))

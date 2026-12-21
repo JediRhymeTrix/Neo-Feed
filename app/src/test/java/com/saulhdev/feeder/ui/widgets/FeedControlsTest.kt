@@ -53,6 +53,11 @@ class FeedControlsTest {
             }
         }
         compose.onNodeWithText(context.getString(R.string.action_reload)).performClick()
+        compose.runOnIdle {
+            assertEquals(12, list.firstVisibleItemIndex)
+            assertEquals(24, list.firstVisibleItemScrollOffset)
+            assertEquals(-100f, bar.heightOffset)
+        }
         compose.onNodeWithContentDescription(context.getString(R.string.back_to_top)).performClick()
         compose.onNodeWithText("Weather header").assertIsDisplayed()
         compose.runOnIdle {

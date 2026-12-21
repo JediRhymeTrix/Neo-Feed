@@ -80,9 +80,12 @@ class WidgetRefreshIntegrationTest {
                 "api.open-meteo.com" -> {
                     val n = forecasts.incrementAndGet()
                     if (n == 4) code = 503
-                    if (n == 6) delayed.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                    if (n == 7) delayed.await(10, java.util.concurrent.TimeUnit.SECONDS)
                     """{"current":{"temperature_2m":${10 + n},"weather_code":1}}"""
                 }
+                "api.weather.gov" -> if (request.url.encodedPath.startsWith("/points/"))
+                    """{"properties":{"forecastHourly":"https://api.weather.gov/hourly"}}"""
+                else """{"properties":{"periods":[{"temperature":25,"temperatureUnit":"C"}]}}"""
                 "finnhub.io" -> {
                     val n = quotes.incrementAndGet()
                     if (n == 3) code = 429
@@ -193,7 +196,8 @@ class WidgetRefreshIntegrationTest {
         assertNotEquals(oldApp, artwork(root))
         assertNotEquals(oldOverlay, artwork(art))
         assertEquals(1, articles.get())
-        advance(6)
+        // A second user request within five minutes must reach the same provider.
+        advance(1)
         overlayReload()
         rendered(13, 702, "KC")
         compose.waitUntil(5000) { quotes.get() == 3 }
@@ -201,46 +205,70 @@ class WidgetRefreshIntegrationTest {
         appReload()
         rendered(13, 704, "KC")
         compose.waitUntil(5000) { forecasts.get() == 4 && schedules.get() == 4 }
+        runBlocking { weather.refreshWeather().join() }
+        val cache = context.getSharedPreferences("weather_cache_v2", Context.MODE_PRIVATE)
+        assertEquals(13.0, (weather.weatherState.value as WeatherState.Success).weather.temperature, 0.0)
+        assertTrue(cache.getString("cached_weather", "")!!.contains("\"temperature\":13"))
+        assertEquals(4, forecasts.get())
         app.cancel()
         panel.cancel()
         advance(1)
         overlayReload()
         compose.waitUntil(5000) { articles.get() == 4 }
-        rendered(13, 705, "KC")
-        assertEquals(4, forecasts.get())
+        rendered(15, 705, "KC")
+        assertEquals(5, forecasts.get())
         assertEquals(4, schedules.get())
         advance(61)
         scope.launch { refresh.whileVisible() }
-        rendered(15, 706, "LAR")
+        rendered(16, 706, "LAR")
         assertEquals(4, articles.get())
         // A changed location must supersede an in-flight response and its cache metadata.
         advance(6)
         val old = weather.refreshWeather(manual = true)
-        compose.waitUntil(5000) { forecasts.get() == 6 }
+        compose.waitUntil(5000) { forecasts.get() == 7 }
         prefs.weatherCity.setValue("Seattle")
         delayed.countDown()
         runBlocking { old.join() }
-        awaitUi { card.has("Seattle") && root.has("17°C") }
+        awaitUi { card.has("Seattle") && root.has("18°C") }
         val disk = context.getSharedPreferences("weather_cache_v2", Context.MODE_PRIVATE)
         assertEquals("Seattle", disk.getString("cached_city", null))
         assertTrue(disk.getString("cached_weather", "")!!.contains("Seattle"))
         advance(6)
         compose.onNode(hasScrollToIndexAction()).performTouchInput { swipeDown() }
-        rendered(18, 707, "SEA")
+        rendered(19, 707, "SEA")
         advance(6)
         val swipe = overlay.findViewById<SwipeRefreshLayout>(R.id.swipe_to_refresh)
-        val listener = SwipeRefreshLayout::class.java.getDeclaredField("mListener").apply { isAccessible = true }
-        (listener.get(swipe) as SwipeRefreshLayout.OnRefreshListener).onRefresh()
-        rendered(19, 708, "DET")
+        swipe.measure(View.MeasureSpec.makeMeasureSpec(540, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY))
+        swipe.layout(0, 0, 540, 720)
+        pullOverlay(swipe)
+        rendered(20, 708, "DET")
         compose.waitUntil(5000) { articles.get() == 6 }
+
+        advance(1)
+        prefs.weatherProvider.setValue(false)
+        awaitUi { weather.weatherState.value == WeatherState.Idle }
+        prefs.weatherProvider.setValue(true)
+        awaitUi { card.has("21°C") && root.has("21°C") }
+        assertEquals(11, forecasts.get())
+        runBlocking { prefs.weatherProvider.setValue2(NWS_ID) }
+        awaitUi { card.has("25°C") && root.has("25°C") }
+        runBlocking { prefs.weatherProvider.setValue2(OPEN_METEO_ID) }
+        awaitUi { card.has("22°C") && root.has("22°C") }
+        assertEquals(12, forecasts.get())
+        advance(61)
+        runBlocking { weather.syncConfiguredCity() }
+        awaitUi { card.has("23°C") && root.has("23°C") }
+        runBlocking { weather.syncConfiguredCity() }
+        assertEquals(13, forecasts.get())
 
         // A warm process restart must render the matching snapshot without another request.
         advance(2)
         val restored = WeatherRepository(prefs, LocationHelper(context), OpenMeteoProvider(),
             OWMWeatherProvider(), NwsWeatherProvider()) { now.toInstant().toEpochMilli() }
         runBlocking { restored.refreshWeather().join() }
-        assertEquals(19.0, (restored.weatherState.value as WeatherState.Success).weather.temperature, 0.0)
-        assertEquals(9, forecasts.get())
+        assertEquals(23.0, (restored.weatherState.value as WeatherState.Success).weather.temperature, 0.0)
+        assertEquals(13, forecasts.get())
         activity.finish()
     }
 }
