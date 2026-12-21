@@ -107,12 +107,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleDeepLink(intent: Intent?): NavRoute? {
-        if (intent == null) return null
+        // Launcher and overlay opens can carry neither data nor extras. All matchers
+        // here are URI matchers, and DeepLinkRequest rejects an empty request.
+        if (intent?.data == null) return null
         val request = DeepLinkRequest(intent)
         return deepLinkMatchers.mapNotNull { it.match(request) }.maxOrNull()?.key
     }
 
-    private fun initBackStack(intent: Intent?): List<NavRoute> =
+    internal fun initBackStack(intent: Intent?): List<NavRoute> =
         when (val route = handleDeepLink(intent)) {
             null -> listOf(NavRoute.Main())
             is NavRoute.Main -> listOf(route)

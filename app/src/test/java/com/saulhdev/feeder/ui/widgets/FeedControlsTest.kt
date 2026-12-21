@@ -31,6 +31,15 @@ import org.robolectric.annotation.Config
 class FeedControlsTest {
     @get:Rule val compose = createEmptyComposeRule()
 
+    @Test fun plainLauncherAndOverlayIntentsOpenTheFeed() {
+        val activity = Robolectric.buildActivity(com.saulhdev.feeder.MainActivity::class.java).get()
+        val launcher = android.content.Intent(android.content.Intent.ACTION_MAIN)
+            .addCategory(android.content.Intent.CATEGORY_LAUNCHER)
+        for (intent in listOf(launcher, android.content.Intent())) {
+            assertTrue(activity.initBackStack(intent).single() is com.saulhdev.feeder.ui.navigation.NavRoute.Main)
+        }
+    }
+
     @Test fun reloadReturnAndPull() {
         val context = RuntimeEnvironment.getApplication()
         val list = LazyListState(12, 24)
