@@ -77,7 +77,22 @@ class WidgetSourceTest {
                 runBlocking { it.syncBackground() }
                 (it.weatherState.value as WeatherState.Success).weather
             }
-            val changed = run()
+            val lm = org.robolectric.Shadows.shadowOf(context.getSystemService(android.location.LocationManager::class.java))
+            lm.setProviderEnabled("network", false)
+            lm.setProviderEnabled("fused", false)
+            lm.setProviderEnabled("gps", true)
+            assertTrue(LocationHelper(context).isLocationEnabled())
+            fun manualReload(repository: WeatherRepository) {
+                val job = repository.refreshWeather(manual = true)
+                compose.waitUntil(10000) {
+                    org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                    job.isCompleted
+                }
+            }
+            val manual = repo()
+            manualReload(manual)
+            val changed = (manual.weatherState.value as WeatherState.Success).weather
+            assertEquals("Manual refresh should reach the provider even without a new fix", 1, calls.get())
             assertEquals(17.0, changed.temperature, 0.0)
             assertEquals(now, changed.lastUpdatedMillis)
             assertTrue(changed.previousLocation)
@@ -95,6 +110,9 @@ class WidgetSourceTest {
             assertEquals(same.fetchedMillis, failed.fetchedMillis)
             now += 86400000L
             assertTrue(run().failure!!.contains("location"))
+            val expired = repo()
+            manualReload(expired)
+            assertTrue((expired.weatherState.value as WeatherState.Success).weather.failure!!.contains("Location"))
             assertEquals(3, calls.get())
         } finally { stopKoin() }
     }
@@ -127,7 +145,7 @@ class WidgetSourceTest {
         }
         for (anchor in listOf(null, activity.window.decorView)) {
             val frosted = anchor != null
-            WeatherDialogHelper.showDetails(activity, { weather }, { palette }, { frosted }, anchor)
+            WeatherDialogHelper.showDetails(activity, { WeatherState.Success(weather) }, { palette }, { frosted }, anchor)
             compose.onNodeWithText("Last successful check", substring = true).assertExists()
             compose.onNodeWithText("Provider time", substring = true).assertExists()
             checkWindow("Open-Meteo forecast", localStamp(weather.lastUpdatedMillis))

@@ -10,6 +10,7 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.collectAsState
 import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.saulhdev.feeder.ui.components.PullToRefreshLazyColumn
@@ -59,6 +60,89 @@ class WidgetRefreshIntegrationTest {
     @After fun cleanup() {
         scope.cancel()
         stopKoin()
+    }
+
+    @Test fun failedRefreshIsReportedOnlyInLiveDetailsAndReloadRecovers() {
+        val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+        activity.setTheme(R.style.AppTheme)
+        val context = activity.applicationContext
+        val forecasts = AtomicInteger()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val response = Response.Builder().request(request).protocol(Protocol.HTTP_1_1).message("test")
+            if (request.url.host == "geocoding-api.open-meteo.com") {
+                response.code(200).body("""{"results":[{"name":"Denver","latitude":39.74,"longitude":-104.98}]}""".toResponseBody())
+            } else {
+                assertEquals("api.open-meteo.com", request.url.host)
+                val n = forecasts.incrementAndGet()
+                response.code(when (n) { 1 -> 503; 3 -> 429; else -> 200 })
+                    .body("""{"current":{"temperature_2m":${10 + n},"weather_code":1}}""".toResponseBody())
+            }
+            response.build()
+        }.build()
+        val koin = startKoin {
+            modules(FeedPreferences.prefsModule, module {
+                single<Context> { context }
+                single { client }
+            })
+        }.koin
+        val prefs = koin.get<FeedPreferences>()
+        prefs.weatherCity.setValue("Denver")
+        prefs.showSportsTiles.setValue(false)
+        prefs.showStockTiles.setValue(false)
+        var now = 1700000000000L
+        val weather = WeatherRepository(prefs, LocationHelper(context), OpenMeteoProvider(),
+            OWMWeatherProvider(), NwsWeatherProvider()) { now }
+        val refresh = widgetRefresh(prefs, weather, MicroTileRepository(context, client) { "" }) {}
+        val palette = lightColorScheme()
+        val launcher = activity.layoutInflater.inflate(R.layout.widget_weather_header, null) as FrameLayout
+        val renderer = OverlayWeatherCard(launcher, {
+            WeatherDialogHelper.showDetails(activity, { weather.weatherState.collectAsState().value },
+                { palette }, { false }, launcher, reload = { weather.refreshWeather(manual = true) })
+        }, {})
+        overlayWeather(prefs, weather).onEach {
+            renderer.bind(true, false, it.state, palette, weatherBaseline("auto", 360, 1f), 360, 1f)
+        }.launchIn(scope)
+        activity.setContent { MaterialTheme { WeatherWidget(prefs = prefs, weatherRepo = weather) } }
+        fun app() = activity.window.decorView.allViews.filterIsInstance<WeatherHost>().first()
+        fun View.labels() = allViews.filterIsInstance<TextView>().joinToString { it.text }
+        fun awaitCards(label: String) = compose.waitUntil(10000) {
+            compose.waitForIdle()
+            label in launcher.labels() && activity.window.decorView.allViews.filterIsInstance<WeatherHost>()
+                .any { label in it.labels() }
+        }
+        fun reload() = compose.onNodeWithText(activity.getString(R.string.action_reload)).performClick()
+        fun close() = compose.onNodeWithText(activity.getString(android.R.string.ok)).performClick()
+        refresh.request()
+        awaitCards(activity.getString(R.string.weather_unavailable))
+        compose.runOnIdle { app().performClick() }
+        compose.onNodeWithText("HTTP 503", substring = true).assertExists()
+        compose.onNodeWithText("Never updated").assertExists()
+        compose.onNodeWithText("Open-Meteo forecast").assertHasClickAction()
+        reload()
+        awaitCards("12°C")
+        compose.onNodeWithText("HTTP 503", substring = true).assertDoesNotExist()
+        close()
+        now += 10000
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(10))
+        handleOverlayAction(overlayMenuItems().first(), refresh) { fail(it) }
+        compose.waitUntil(10000) { (weather.weatherState.value as? WeatherState.Success)?.weather?.failure != null }
+        awaitCards("12°C")
+        for (view in listOf(app(), launcher)) {
+            assertFalse(view.labels().contains("Cached"))
+            assertFalse(view.labels().contains("429"))
+        }
+        compose.runOnIdle { launcher.performClick() }
+        compose.onNodeWithText("Cached forecast", substring = true).assertExists()
+        compose.onNodeWithText("HTTP 429", substring = true).assertExists()
+        compose.onNodeWithText(localStamp(1700000000000L), substring = true).assertExists()
+        reload()
+        awaitCards("14°C")
+        compose.onNodeWithText("Cached forecast", substring = true).assertDoesNotExist()
+        compose.onNodeWithText(localStamp(now), substring = true).assertExists()
+        assertEquals(4, forecasts.get())
+        close()
+        activity.finish()
     }
 
     @Test fun enabledCardsReceiveNewSnapshotsFromEitherHost() {
@@ -124,7 +208,7 @@ class WidgetRefreshIntegrationTest {
         koin.loadModules(listOf(module { single { refresh } }))
         val overlay = activity.layoutInflater.inflate(R.layout.overlay_layout, null) as ViewGroup
         val card = overlay.findViewById<FrameLayout>(R.id.weather_card)
-        val renderer = OverlayWeatherCard(card, {}, {}, {})
+        val renderer = OverlayWeatherCard(card, {}, {})
         val palette = lightColorScheme()
         val trackers = overlay.findViewById<LinearLayout>(R.id.overlay_micro_tiles)
         overlayWeather(prefs, weather).onEach {

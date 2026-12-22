@@ -217,6 +217,7 @@
     <string name="weather_api_key">OWM API Key</string>
     <string name="owm_get_your_own_key">Get an API key at api.openweathermap.org.</string>
     <string name="weather_loading">Loading weather…</string>
+    <string name="weather_unavailable">Weather unavailable</string>
     <string name="weather_error">Could not load weather</string>
     <string name="weather_tap_to_retry">Tap to retry</string>
     <string name="weather_feels_like">Feels like %1$s</string>

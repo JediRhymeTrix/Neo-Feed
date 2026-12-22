@@ -102,6 +102,11 @@ sealed interface WeatherState {
     data object Idle : WeatherState
     data object Loading : WeatherState
     data class Success(val weather: WeatherData) : WeatherState
-    data class Error(val message: String) : WeatherState
+    data class Error(
+        val message: String,
+        val providerId: String = OPEN_METEO_ID,
+        val latitude: Double? = null,
+        val longitude: Double? = null,
+    ) : WeatherState
     data object LocationPermissionRequired : WeatherState
 }

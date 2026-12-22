@@ -58,10 +58,7 @@ class OWMWeatherProvider : WeatherProvider() {
 
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
-                if (response.code == 401) {
-                    throw IllegalStateException("OpenWeatherMap API Key is invalid or not yet active")
-                }
-                throw IllegalStateException("OpenWeatherMap HTTP error: ${response.code}")
+                throw WeatherHttpError(response.code)
             }
             val body = response.body.string()
             val json = JSONObject(body)

@@ -56,7 +56,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.saulhdev.feeder.R
 import com.saulhdev.feeder.data.content.FeedPreferences
-import com.saulhdev.feeder.data.weather.WeatherData
 import com.saulhdev.feeder.data.weather.WeatherRepository
 import com.saulhdev.feeder.data.weather.WeatherState
 import com.saulhdev.feeder.ui.components.RoundButton
@@ -92,37 +91,27 @@ fun WeatherWidget(
     val weatherState by weatherRepo.weatherState.collectAsState()
     var showDialog by remember { mutableStateOf(false) }
 
+    if (showDialog) {
+        WeatherDetailsDialog(weatherRepo) { showDialog = false }
+    }
+
     when (val state = weatherState) {
-        is WeatherState.Success -> {
+        is WeatherState.Success, is WeatherState.Error -> {
             val density = LocalDensity.current
             BoxWithConstraints(modifier.fillMaxWidth()) {
                 val widthDp = if (maxWidth.value.isFinite()) maxWidth.value.roundToInt() else 0
                 val layout = weatherBaseline(densityMode, widthDp, density.fontScale, paired = paired)
-                WeatherSuccessCard(
-                    weather = state.weather,
+                WeatherSummaryCard(
+                    state = state,
                     layout = layout,
                     contentWidthDp = (widthDp - layout.paddingDp * 2).coerceAtLeast(0),
                     onClick = { showDialog = true },
-                )
-            }
-            if (showDialog) {
-                WeatherDetailsDialog(
-                    weather = state.weather,
-                    onDismiss = { showDialog = false },
                 )
             }
         }
 
         is WeatherState.Loading -> {
             WeatherLoadingCard(modifier = modifier)
-        }
-
-        is WeatherState.Error -> {
-            WeatherErrorCard(
-                message = state.message,
-                modifier = modifier,
-                onClick = { weatherRepo.refreshWeather(force = true) },
-            )
         }
 
         is WeatherState.LocationPermissionRequired -> {
@@ -149,12 +138,12 @@ fun WeatherWidget(
 }
 
 internal class WeatherHost(context: android.content.Context, open: () -> Unit) : FrameLayout(context) {
-    val renderer = OverlayWeatherCard(this, { open() }, {}, {})
+    val renderer = OverlayWeatherCard(this, open, {})
 }
 
 @Composable
-private fun WeatherSuccessCard(
-    weather: WeatherData,
+private fun WeatherSummaryCard(
+    state: WeatherState,
     layout: WeatherCardLayout,
     contentWidthDp: Int,
     onClick: () -> Unit,
@@ -167,7 +156,7 @@ private fun WeatherSuccessCard(
         factory = { context -> WeatherHost(context) { click() } },
         update = { host ->
             host.renderer.bind(
-                true, false, WeatherState.Success(weather), palette, layout,
+                true, false, state, palette, layout,
                 contentWidthDp + layout.paddingDp * 2, fontScale,
             )
         },
@@ -198,41 +187,6 @@ private fun WeatherLoadingCard(modifier: Modifier = Modifier) {
                 text = stringResource(id = R.string.weather_loading),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun WeatherErrorCard(
-    message: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        onClick = onClick,
-        colors =
-            CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-            ),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = message,
-                modifier = Modifier.weight(1f).padding(end = 8.dp),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.error,
-            )
-            Text(
-                text = stringResource(id = R.string.weather_tap_to_retry),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
             )
         }
     }

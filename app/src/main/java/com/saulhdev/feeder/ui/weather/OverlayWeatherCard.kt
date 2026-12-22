@@ -31,8 +31,7 @@ import kotlin.math.roundToInt
 /** Shared card renderer for the app and launcher windows without a Compose owner. */
 internal class OverlayWeatherCard(
     private val card: FrameLayout,
-    private val details: (WeatherData) -> Unit,
-    private val retry: () -> Unit,
+    private val details: () -> Unit,
     private val enableLocation: () -> Unit,
 ) {
     private val context get() = card.context
@@ -96,10 +95,7 @@ internal class OverlayWeatherCard(
                     intArrayOf(tint.copy(alpha = .38f).toArgb(), palette.surfaceContainerHigh.toArgb()),
                 ).apply { cornerRadius = dp(28).toFloat() }
                 packedWeather(content, weather, layout, palette, cardWidthDp, fontScale)
-                if (weather.failure != null) {
-                    content.addView(label("Cached · " + weather.failure, 12f, palette.error.toArgb()))
-                }
-                action { details(weather) }
+                action(details)
             }
             WeatherState.Loading -> {
                 val row = horizontal()
@@ -112,10 +108,10 @@ internal class OverlayWeatherCard(
                 content.addView(row)
             }
             is WeatherState.Error -> {
-                content.addView(label(state.message, 14f, palette.error.toArgb()))
-                content.addSpaced(label(context.getString(R.string.weather_tap_to_retry), 13f,
+                content.addView(label(context.getString(R.string.weather_unavailable), 14f, primary))
+                content.addSpaced(label(context.getString(R.string.weather_details_title), 13f,
                     palette.primary.toArgb()), layout.spacingDp)
-                action(retry)
+                action(details)
             }
             WeatherState.LocationPermissionRequired -> {
                 content.addView(label(context.getString(R.string.weather_location_permission_required), 14f, primary))

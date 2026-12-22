@@ -25,6 +25,9 @@ import okhttp3.Request
 import org.json.JSONObject
 import org.koin.java.KoinJavaComponent.inject
 
+// Keep HTTP status for the details dialog without publishing response bodies or URLs.
+internal class WeatherHttpError(val status: Int, val lookup: Boolean = false) : java.io.IOException()
+
 abstract class WeatherProvider {
     open val isEnabled: Boolean = true
     val prefs: FeedPreferences by inject(FeedPreferences::class.java)
@@ -50,7 +53,7 @@ abstract class WeatherProvider {
 
         try {
             client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw java.io.IOException("City lookup unavailable")
+                if (!response.isSuccessful) throw WeatherHttpError(response.code, lookup = true)
                 val body = response.body.string()
                 val json = JSONObject(body)
                 if (!json.has("results")) return@withContext null

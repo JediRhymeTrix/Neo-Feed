@@ -35,8 +35,8 @@ android {
         applicationId = "com.saulhdev.neofeed"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2021
-        versionName = "2.0.0-widget-refresh.3"
+        versionCode = 2022
+        versionName = "2.0.0-widget-refresh.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true

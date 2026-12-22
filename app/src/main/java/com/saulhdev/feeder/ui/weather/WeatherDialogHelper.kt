@@ -12,7 +12,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import com.google.android.libraries.gsa.d.a.DialogListeners
-import com.saulhdev.feeder.data.weather.WeatherData
+import com.saulhdev.feeder.data.weather.WeatherState
+import kotlinx.coroutines.Job
 import com.saulhdev.feeder.manager.service.OverlayView
 import com.saulhdev.feeder.ui.theme.ResolvedFeedTheme
 import kotlin.math.roundToInt
@@ -21,13 +22,14 @@ import kotlin.math.roundToInt
 internal object WeatherDialogHelper {
     fun showDetails(
         context: Context,
-        weather: @Composable () -> WeatherData,
+        weather: @Composable () -> WeatherState,
         colors: () -> ColorScheme,
         frosted: () -> Boolean,
         anchorView: View? = null,
+        reload: (() -> Job)? = null,
         onDismiss: () -> Unit = {},
     ): ComponentDialog? = showFeedDetailsDialog(context, colors, frosted, anchorView, onDismiss) { close ->
-        WeatherDetailsContent(weather(), onClose = close)
+        WeatherDetailsContent(weather(), reload, onClose = close)
     }
 }
 

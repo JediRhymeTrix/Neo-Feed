@@ -856,11 +856,10 @@ class OverlayView internal constructor(
         val weatherView = rootView.findViewById<MaterialCardView>(R.id.weather_card) ?: return
         overlayWeatherCard = OverlayWeatherCard(
             weatherView,
-            details = { weather -> WeatherDialogHelper.showDetails(this, {
-                (weatherRepo.weatherState.collectAsState().value as? WeatherState.Success)?.weather ?: weather
-            }, { palette },
-                { prefs.frostedSurfaces.getValue() }, weatherView) },
-            retry = { weatherRepo.refreshWeather(force = true) },
+            details = { WeatherDialogHelper.showDetails(this, {
+                weatherRepo.weatherState.collectAsState().value
+            }, { palette }, { prefs.frostedSurfaces.getValue() }, weatherView,
+                reload = { weatherRepo.refreshWeather(manual = true) }) },
             enableLocation = {
                 val intent = Intent(context, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

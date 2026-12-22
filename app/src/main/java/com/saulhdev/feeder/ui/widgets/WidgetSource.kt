@@ -19,7 +19,18 @@ internal fun localStamp(millis: Long, zone: ZoneId = ZoneId.systemDefault()): St
     DateTimeFormatter.ofPattern("MMM d, yyyy · HH:mm:ss z", Locale.getDefault())
         .withZone(zone).format(Instant.ofEpochMilli(millis))
 
-internal fun WeatherData.forecastSource(): WidgetSource? {
+// Before city resolution there is no honest location-specific forecast URL.
+internal fun providerHome(id: String) = when (id) {
+    OPEN_WEATHER_ID, LEGACY_OPEN_WEATHER_ID -> WidgetSource("OpenWeather website", "https://openweathermap.org/")
+    NWS_ID -> WidgetSource("National Weather Service website", "https://www.weather.gov/")
+    else -> WidgetSource("Open-Meteo website", "https://open-meteo.com/")
+}
+
+internal fun WeatherData.forecastSource() =
+    forecastSource(providerId, latitude, longitude, weatherCityId, unit)
+
+internal fun forecastSource(providerId: String, latitude: Double?, longitude: Double?,
+    weatherCityId: Long? = null, unit: String = "°C"): WidgetSource? {
     if (providerId == OPEN_WEATHER_ID || providerId == LEGACY_OPEN_WEATHER_ID)
         weatherCityId?.takeIf { it > 0 }?.let {
             return WidgetSource("OpenWeather forecast", "https://openweathermap.org/city/$it")

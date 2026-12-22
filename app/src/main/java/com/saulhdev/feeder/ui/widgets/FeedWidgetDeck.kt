@@ -52,7 +52,7 @@ internal fun FeedWidgetDeck(
     var showExtraWeatherDetails by remember { mutableStateOf(false) }
     val extraWeather = (weatherState as? WeatherState.Success)?.weather
     if (showExtraWeatherDetails && extraWeather != null) {
-        WeatherDetailsDialog(extraWeather) { showExtraWeatherDetails = false }
+        WeatherDetailsDialog(weatherRepo) { showExtraWeatherDetails = false }
     }
     val trackerSnapshot = remember { mutableStateOf(emptyList<MicroTile>()) }
     val reportTrackers: (List<MicroTile>) -> Unit = remember {

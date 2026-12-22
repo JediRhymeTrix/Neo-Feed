@@ -56,7 +56,7 @@ class WeatherHostParityTest {
         activity.setTheme(R.style.AppTheme)
         val app = WeatherHost(activity) {}
         val launcher = LayoutInflater.from(activity).inflate(R.layout.widget_weather_header, null) as FrameLayout
-        val renderer = OverlayWeatherCard(launcher, {}, {}, {})
+        val renderer = OverlayWeatherCard(launcher, {}, {})
         val state = WeatherState.Success(data.copy(cityName = "Long location name near the river ".repeat(5),
             temperature = -32.0, humidity = -1, windSpeed = -1.0, weatherCode = 95))
         val colors = darkColorScheme()
@@ -81,14 +81,14 @@ class WeatherHostParityTest {
         for (colors in listOf(lightColorScheme(), darkColorScheme())) {
             var opened = 0
             fun details() {
-                val dialog = WeatherDialogHelper.showDetails(activity, { data }, { colors }, { false })
+                val dialog = WeatherDialogHelper.showDetails(activity, { WeatherState.Success(data) }, { colors }, { false })
                 assertTrue(dialog?.isShowing == true)
                 dialog?.dismiss()
                 opened++
             }
             val app = WeatherHost(activity, ::details)
             val launcher = LayoutInflater.from(activity).inflate(R.layout.widget_weather_header, null) as FrameLayout
-            val renderer = OverlayWeatherCard(launcher, { details() }, {}, {})
+            val renderer = OverlayWeatherCard(launcher, { details() }, {})
             val appExtra = WeatherOutlook(activity)
             val overlayExtra = LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL

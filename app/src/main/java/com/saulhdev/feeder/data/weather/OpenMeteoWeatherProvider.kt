@@ -49,7 +49,7 @@ class OpenMeteoProvider : WeatherProvider() {
 
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
-                throw IllegalStateException("Open-Meteo HTTP error: ${response.code}")
+                throw WeatherHttpError(response.code)
             }
             val body = response.body.string()
             val json = JSONObject(body)

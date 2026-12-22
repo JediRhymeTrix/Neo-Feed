@@ -22,10 +22,7 @@ class NwsWeatherProvider : WeatherProvider() {
             .header("Accept", "application/geo+json")
             .build()
         return client.newCall(request).execute().use { response ->
-            check(response.isSuccessful) {
-                if (response.code == 404) "The National Weather Service does not cover this location."
-                else "National Weather Service unavailable (HTTP ${response.code})."
-            }
+            if (!response.isSuccessful) throw WeatherHttpError(response.code)
             JSONObject(response.body.string())
         }
     }

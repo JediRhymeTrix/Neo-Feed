@@ -196,22 +196,23 @@ class WeatherRepository(
             val now = timeMillis()
             if (!weatherDue(now, lastFailureTime, lastFetchTime, previous != null, manual)) {
                 if (_weatherState.value == WeatherState.Idle)
-                    _weatherState.value = WeatherState.Error(prefs.context.getString(R.string.weather_error))
+                    _weatherState.value = WeatherState.Error(prefs.context.getString(R.string.weather_error), request.provider)
                 return@withLock
             }
             val activeProvider = getActiveProvider(request.provider)
             fun current() = revision == generation.get() && request == configuration() &&
                 (customCity.isNotEmpty() || locationHelper.hasLocationPermission())
+            var point: Pair<Double, Double>? = null
             fun failed(message: String) {
                 if (!current()) return
                 lastFailureTime = timeMillis()
                 _weatherState.value = previous?.let {
                     WeatherState.Success(it.weather.copy(cached = true, failure = message))
-                } ?: WeatherState.Error("Never updated · $message")
+                } ?: WeatherState.Error(message, request.provider, point?.first, point?.second)
             }
             if (activeProvider === owmWeatherProvider &&
                 com.saulhdev.feeder.utils.Utilities.getOWMApiKey(prefs).isBlank()) {
-                failed(prefs.context.getString(R.string.weather_error))
+                failed("Add an OpenWeather API key in Weather settings.")
                 return@withLock
             }
             if (previous == null) _weatherState.value = WeatherState.Loading
@@ -224,22 +225,8 @@ class WeatherRepository(
                 var fixMillis = 0L
 
                 val saved = previous?.weather
-                val usePrevious = background && customCity.isEmpty()
-                if (usePrevious) {
-                    // No location API or background permission. Never refresh a stale point
-                    // indefinitely, or advance its age when a new forecast arrives.
-                    if (saved?.latitude == null || saved.longitude == null ||
-                        now - saved.locationTime !in 0 until 86_400_000L || !locationHelper.isLocationEnabled()) {
-                        // A missing background fix must not throttle the next foreground fix.
-                        _weatherState.value = previous?.let {
-                            WeatherState.Success(it.weather.copy(cached = true, failure = "Open the feed to update location"))
-                        } ?: WeatherState.Error("Open the feed to update location or set a city")
-                        return@withLock
-                    }
-                    lat = saved.latitude
-                    lon = saved.longitude
-                    resolvedCityName = saved.cityName
-                } else if (customCity.isNotEmpty() && saved?.latitude != null && saved.longitude != null) {
+                var usePrevious = false
+                if (customCity.isNotEmpty() && saved?.latitude != null && saved.longitude != null) {
                     // Reuse the city resolution for this exact preference identity.
                     lat = saved.latitude
                     lon = saved.longitude
@@ -255,33 +242,41 @@ class WeatherRepository(
                         return@withLock
                     }
                 } else {
-                    if (!locationHelper.hasLocationPermission()) {
-                        _weatherState.value = WeatherState.LocationPermissionRequired
-                        return@withLock
-                    }
-
-                    if (!locationHelper.isLocationEnabled()) {
-                        failed(
-                            prefs.context.getString(R.string.weather_location_disabled)
-                        )
-                        return@withLock
-                    }
-
-                    val resolvedLoc = locationHelper.getCurrentOrLastLocation()
+                    // A visible launcher may not have a usable foreground fix. Only the
+                    // foreground may request one. Both paths enforce the same fallback age.
+                    val enabled = locationHelper.isLocationEnabled()
+                    val resolvedLoc = if (!background && enabled)
+                        locationHelper.getCurrentOrLastLocation() else null
                     if (resolvedLoc != null) {
                         lat = resolvedLoc.latitude
                         lon = resolvedLoc.longitude
                         resolvedCityName = resolvedLoc.cityName
                         fixMillis = resolvedLoc.fixMillis
+                    } else if (saved?.latitude != null && saved.longitude != null &&
+                        timeMillis() - saved.locationTime in 0 until 86_400_000L &&
+                        enabled && locationHelper.isLocationEnabled()) {
+                        lat = saved.latitude
+                        lon = saved.longitude
+                        resolvedCityName = saved.cityName
+                        fixMillis = saved.locationTime
+                        usePrevious = true
+                    } else if (background) {
+                        // A missing background fix must not throttle the next foreground fix.
+                        _weatherState.value = previous?.let {
+                            WeatherState.Success(it.weather.copy(cached = true, failure = "Open the feed to update location"))
+                        } ?: WeatherState.Error("Open the feed to update location or set a city", request.provider)
+                        return@withLock
+                    } else if (!enabled) {
+                        failed(prefs.context.getString(R.string.weather_location_disabled))
+                        return@withLock
                     } else {
-                        failed(
-                            prefs.context.getString(R.string.weather_error)
-                        )
+                        failed("Location unavailable. Try again or set a custom city.")
                         return@withLock
                     }
                 }
 
                 if (!current()) return@withLock
+                point = kotlin.math.round(lat * 100) / 100 to kotlin.math.round(lon * 100) / 100
                 val response = activeProvider.fetchWeather(
                     latitude = lat,
                     longitude = lon,
@@ -293,13 +288,9 @@ class WeatherRepository(
                 val completed = timeMillis()
                 val snapshot = response.copy(
                     providerId = request.provider,
-                    latitude = kotlin.math.round(lat * 100) / 100,
-                    longitude = kotlin.math.round(lon * 100) / 100,
-                    locationTime = when {
-                        usePrevious -> requireNotNull(saved).locationTime
-                        customCity.isEmpty() -> fixMillis
-                        else -> 0L
-                    },
+                    latitude = point.first,
+                    longitude = point.second,
+                    locationTime = fixMillis,
                     previousLocation = usePrevious,
                 )
                 val weatherData = snapshot.copy(
@@ -319,6 +310,17 @@ class WeatherRepository(
                 Log.w("WeatherRepository", "Weather request failed: ${e.javaClass.simpleName}")
                 failed(
                     when (e) {
+                        is WeatherHttpError -> when {
+                            e.status == 429 -> "Request limit reached. Try again later (HTTP 429)."
+                            e.lookup -> "City lookup failed (HTTP ${e.status})."
+                            e.status == 401 && activeProvider === owmWeatherProvider ->
+                                "OpenWeather rejected the API key (HTTP 401)."
+                            e.status == 404 && activeProvider === nwsWeatherProvider ->
+                                "National Weather Service forecast unavailable for this area (HTTP 404)."
+                            else -> "Weather provider unavailable (HTTP ${e.status})."
+                        }
+                        is org.json.JSONException, is IllegalArgumentException -> "Invalid weather response."
+                        is java.net.SocketTimeoutException -> "Weather request timed out."
                         is java.io.IOException -> "Network error. Check your connection."
                         else -> prefs.context.getString(R.string.weather_error)
                     }
