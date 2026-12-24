@@ -40,7 +40,10 @@ import com.saulhdev.feeder.data.weather.precipLabel
 import com.saulhdev.feeder.data.weather.windLabel
 import com.saulhdev.feeder.ui.theme.LocalFrostedFeed
 import kotlin.math.roundToInt
-import com.saulhdev.feeder.ui.widgets.WidgetUpdate
+import androidx.compose.ui.text.style.TextDecoration
+import com.saulhdev.feeder.ui.widgets.WidgetSource
+import com.saulhdev.feeder.ui.widgets.WidgetTimestamps
+import com.saulhdev.feeder.ui.widgets.open
 import com.saulhdev.feeder.ui.widgets.providerHome
 import com.saulhdev.feeder.ui.widgets.forecastSource
 import com.saulhdev.feeder.ui.widgets.localStamp
@@ -95,9 +98,11 @@ internal fun WeatherDetailsContent(state: WeatherState, reload: (() -> Job)?, on
                 if (weather == null) {
                     Text(stringResource(R.string.weather_details_title), style = MaterialTheme.typography.titleLarge)
                     when (state) {
-                        is WeatherState.Error -> WidgetUpdate(0, 0,
-                            forecastSource(state.providerId, state.latitude, state.longitude) ?: providerHome(state.providerId),
-                            status = state.message)
+                        is WeatherState.Error -> {
+                            WeatherFailure(state.message)
+                            WeatherFooter(null, forecastSource(state.providerId, state.latitude, state.longitude)
+                                ?: providerHome(state.providerId))
+                        }
                         WeatherState.LocationPermissionRequired -> Text(stringResource(R.string.weather_location_permission_required))
                         else -> Text(stringResource(R.string.weather_loading))
                     }
@@ -150,16 +155,7 @@ private fun ForecastDetails(weather: WeatherData, base: androidx.compose.ui.grap
         }
     }
     Spacer(Modifier.height(12.dp))
-    WidgetUpdate(weather.lastUpdatedMillis, weather.fetchedMillis, weather.forecastSource(),
-        status = listOfNotNull(
-            if (weather.cached) "Cached forecast" else null,
-            if (weather.previousLocation) "Last known area" else null,
-            weather.failure,
-        ).joinToString(" · ").ifEmpty { null },
-        provider = weather.providerMillis?.let {
-            val label = if (weather.providerId == NWS_ID) "Forecast starts" else "Provider time"
-            "$label · " + localStamp(it)
-        })
+    weather.failure?.let { WeatherFailure(it) }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         weatherDetailMetrics(weather).forEach { (metric, value) ->
             val label = stringResource(when (metric) {
@@ -208,8 +204,36 @@ private fun ForecastDetails(weather: WeatherData, base: androidx.compose.ui.grap
         Text(listOfNotNull(heading, condition, range).joinToString("  ·  "),
             Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium)
     }
-    if (weather.source.isNotBlank()) {
-        Text(weather.source, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelSmall,
-            color = palette.onSurfaceVariant)
+    WeatherFooter(weather, weather.forecastSource())
+}
+
+@Composable
+private fun WeatherFailure(message: String) {
+    Text(message, Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.error)
+}
+
+@Composable
+private fun WeatherFooter(weather: WeatherData?, source: WidgetSource?) {
+    val context = LocalContext.current
+    val style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+    HorizontalDivider(Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
+    WidgetTimestamps(weather?.lastUpdatedMillis ?: 0L, weather?.fetchedMillis ?: 0L, style)
+    weather?.providerMillis?.let {
+        val label = if (weather.providerId == NWS_ID) "Forecast starts" else "Provider time"
+        Text("$label · " + localStamp(it), style = style)
+    }
+    val notes = listOfNotNull(
+        if (weather?.cached == true) "Cached forecast" else null,
+        if (weather?.previousLocation == true) "Last known area" else null,
+    )
+    if (notes.isNotEmpty()) Text(notes.joinToString(" · "), style = style)
+    if (source == null) {
+        Text(listOfNotNull(weather?.source?.takeIf { it.isNotBlank() }, "Source link unavailable")
+            .joinToString(" · "), style = style)
+    } else {
+        TextButton(onClick = { source.open(context) }, contentPadding = PaddingValues(0.dp)) {
+            Text(source.label, style = MaterialTheme.typography.labelMedium, textDecoration = TextDecoration.Underline)
+        }
     }
 }

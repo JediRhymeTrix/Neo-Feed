@@ -1,6 +1,12 @@
 CHANGELOG
 =========
 
+2.0.0-widget-refresh.5 (build 2023)
+------------
+
+- Weather details now show update times and cached location notes below the forecasts in both the app and launcher overlay.
+- Tap the provider name in the footer to open the forecast. Refresh errors and Reload remain visible.
+
 2.0.0 (21.10.2026) +100 Commits & +30 Translations
 ------------
 

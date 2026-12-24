@@ -3,6 +3,11 @@ package com.saulhdev.feeder.ui.widgets
 import android.app.Application
 import com.saulhdev.feeder.data.widgets.*
 import android.content.Context
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.ResolveInfo
+import android.net.Uri
+import org.robolectric.Shadows.shadowOf
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.lightColorScheme
@@ -133,6 +138,61 @@ class WidgetSourceTest {
         assertEquals(SavedData(data, 12, 20), disk.games("DEN").refresh(data, 20))
     }
 
+    @Test fun weatherFooterFollowsForecastsAndOpensCityFromBothWindows() {
+        val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+        activity.setTheme(R.style.AppTheme)
+        val forecast = weather.copy(
+            source = "OpenWeather", providerId = OPEN_WEATHER_ID, weatherCityId = 123,
+            previousLocation = true, failure = "HTTP 429",
+            hourly = listOf(HourlyWeather("13:00", 17.0, 1)),
+            daily = listOf(DailyOutlook("2026-06-02", 22.0, 10.0, null)),
+        )
+        val url = "https://openweathermap.org/city/123"
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        shadowOf(activity.packageManager).addResolveInfoForIntent(intent, ResolveInfo().apply {
+            activityInfo = ActivityInfo().apply {
+                packageName = activity.packageName
+                name = "Browser"
+                applicationInfo = activity.applicationInfo
+                exported = true
+            }
+            isDefault = true
+        })
+        for (anchor in listOf(null, activity.window.decorView)) {
+            WeatherDialogHelper.showDetails(activity, { WeatherState.Success(forecast) },
+                { lightColorScheme() }, { anchor != null }, anchor)
+            fun top(text: String) = compose.onNodeWithText(text, substring = true).getUnclippedBoundsInRoot().top
+            val daily = activity.getString(R.string.weather_max_min, "22°C", "10°C")
+            val order = listOf("HTTP 429", "13:00", daily, "Last updated", "Last successful check",
+                "Provider time", "Cached forecast · Last known area", "OpenWeather").map { top(it) }
+            assertTrue(order.zipWithNext().all { (first, second) -> first < second })
+            compose.onNodeWithText("OpenWeather forecast").assertDoesNotExist()
+            compose.onNodeWithText("OpenWeather").assertHasClickAction().performScrollTo().performClick()
+            val opened = shadowOf(activity.application).nextStartedActivity
+            assertEquals(Intent.ACTION_VIEW, opened.action)
+            assertEquals(url, opened.dataString)
+            org.robolectric.shadows.ShadowDialog.getLatestDialog().dismiss()
+            compose.waitForIdle()
+        }
+        activity.finish()
+    }
+
+    @Test fun weatherFooterKeepsProviderAttributionAndHonestFallbacks() {
+        val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+        activity.setTheme(R.style.AppTheme)
+        val nws = weather.copy(providerId = NWS_ID, source = "NWS · hourly forecast")
+        WeatherDialogHelper.showDetails(activity, { WeatherState.Success(nws.copy(latitude = null)) },
+            { lightColorScheme() }, { false })
+        compose.onNodeWithText("Forecast starts", substring = true).assertExists()
+        compose.onNodeWithText("NWS · hourly forecast · Source link unavailable").assertHasNoClickAction()
+        assertEquals(nws.source, nws.forecastSource()!!.label)
+        val fallback = weather.copy(providerId = OPEN_WEATHER_ID, source = "OpenWeather").forecastSource()!!
+        assertEquals("Forecast via Open-Meteo", fallback.label)
+        assertTrue(fallback.url.startsWith("https://open-meteo.com/"))
+        org.robolectric.shadows.ShadowDialog.getLatestDialog().dismiss()
+        activity.finish()
+    }
+
     @Test fun detailWindowsShowSourceAndLocalTime() {
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
         activity.setTheme(R.style.AppTheme)
@@ -148,7 +208,7 @@ class WidgetSourceTest {
             WeatherDialogHelper.showDetails(activity, { WeatherState.Success(weather) }, { palette }, { frosted }, anchor)
             compose.onNodeWithText("Last successful check", substring = true).assertExists()
             compose.onNodeWithText("Provider time", substring = true).assertExists()
-            checkWindow("Open-Meteo forecast", localStamp(weather.lastUpdatedMillis))
+            checkWindow("Open-Meteo", localStamp(weather.lastUpdatedMillis))
             val sport = MicroTile("DEN", "", "", details = MicroTileDetails.Sports(game, false),
                 updated = weather.lastUpdatedMillis, fetched = weather.fetchedMillis, failed = true)
             showMicroTileDetails(activity, sport, palette, frosted, anchor)

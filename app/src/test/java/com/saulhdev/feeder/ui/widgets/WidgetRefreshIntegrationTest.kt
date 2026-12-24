@@ -118,7 +118,7 @@ class WidgetRefreshIntegrationTest {
         compose.runOnIdle { app().performClick() }
         compose.onNodeWithText("HTTP 503", substring = true).assertExists()
         compose.onNodeWithText("Never updated").assertExists()
-        compose.onNodeWithText("Open-Meteo forecast").assertHasClickAction()
+        compose.onNodeWithText("Open-Meteo").assertHasClickAction()
         reload()
         awaitCards("12°C")
         compose.onNodeWithText("HTTP 503", substring = true).assertDoesNotExist()
@@ -133,6 +133,8 @@ class WidgetRefreshIntegrationTest {
             assertFalse(view.labels().contains("429"))
         }
         compose.runOnIdle { launcher.performClick() }
+        compose.onNodeWithText("Open-Meteo").assertHasClickAction()
+        compose.onNodeWithText("Open-Meteo forecast").assertDoesNotExist()
         compose.onNodeWithText("Cached forecast", substring = true).assertExists()
         compose.onNodeWithText("HTTP 429", substring = true).assertExists()
         compose.onNodeWithText(localStamp(1700000000000L), substring = true).assertExists()
